@@ -30,10 +30,12 @@ import jakarta.servlet.Servlet;
 public class HttpMcpServerRegistry
 {
 
-    private static String MCP_ENDPOINT = "/mcp";
+    private static final String MCP_ENDPOINT = "/mcp";
+    /** Servlet spec: an async timeout of zero or less means no timeout. */
+    private static final long NO_ASYNC_TIMEOUT = -1;
 
     @Inject
-    private HttpMcpServerPreferencesProvider httpServerPreferncesProvider;
+    private HttpMcpServerPreferencesProvider httpServerPreferencesProvider;
 
     @Inject
     private McpServerRepository mcpServerRepository;
@@ -88,7 +90,7 @@ public class HttpMcpServerRegistry
 
             String baseDir = System.getProperty("java.io.tmpdir");
             Context context = tomcat.addContext("", baseDir);  // Create context once
-            HttpMcpServletConfiguration.configureAuthentication(context, httpServerPreferncesProvider.get().token());
+            HttpMcpServletConfiguration.configureAuthentication(context, httpServerPreferencesProvider.get().token());
 
             var builtin = mcpServerRepository.listBuiltInServers();
             var stored  = mcpServerRepository.listStoredServers();
@@ -152,7 +154,7 @@ public class HttpMcpServerRegistry
     
     public List<String> listEndpoints()
     {
-        var config = httpServerPreferncesProvider.get();
+        var config = httpServerPreferencesProvider.get();
         String baseUrl = "http://" + config.hostname() + ":" + config.port();
         
         return endpoints.stream()
@@ -167,14 +169,17 @@ public class HttpMcpServerRegistry
         System.setProperty("tomcat.util.buf.StringCache.byte.enabled", "true");
         org.apache.catalina.webresources.TomcatURLStreamHandlerFactory.disable();
         var tomcat = new Tomcat();
-        tomcat.setPort(httpServerPreferncesProvider.get().port());
-        tomcat.setHostname(httpServerPreferncesProvider.get().hostname());
+        tomcat.setPort(httpServerPreferencesProvider.get().port());
+        tomcat.setHostname(httpServerPreferencesProvider.get().hostname());
         
         String baseDir = System.getProperty("java.io.tmpdir");
         tomcat.setBaseDir(baseDir);
 
+        // The MCP SDK servlet already calls AsyncContext.setTimeout(0) for its GET and POST streams, and
+        // ToolExecutor enforces tool time limits. Disable the connector default too, so that no async
+        // request can be cut by the transport before the tool timeout fires.
         var connector = tomcat.getConnector();
-        connector.setAsyncTimeout(3000);
+        connector.setAsyncTimeout(NO_ASYNC_TIMEOUT);
 
         return tomcat;
     }
@@ -206,7 +211,7 @@ public class HttpMcpServerRegistry
             logger.error( "Error stopping Tomcat server: " + e.getMessage(), e );
             throw new RuntimeException( e );
         }
-        if ( httpServerPreferncesProvider.isEnabled() )
+        if ( httpServerPreferencesProvider.isEnabled() )
         {
             try
             {

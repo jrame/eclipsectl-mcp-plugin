@@ -10,6 +10,8 @@ Version: 1.0.0. Tools: 13.
 
 Apply a specific Quick Fix to resolve a problem. Use the fix index from the 'getQuickFixes' output to identify which fix to apply. This will automatically modify the code to resolve the issue.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -23,6 +25,8 @@ Input schema type: object.
 
 Use call hierarchy search of Eclipse, return callers and callees
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -34,6 +38,8 @@ Input schema type: object.
 ## findReferences
 
 Find all references (usages) of a Java element across the workspace. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with line numbers and code context.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -49,6 +55,8 @@ Input schema type: object.
 
 Find all implementations of an interface or abstract class/method
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -60,6 +68,8 @@ Input schema type: object.
 
 Get all markers (errors, warnings, infos, tasks) for a specific file
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -70,6 +80,8 @@ Input schema type: object.
 ## getQuickFixes
 
 Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Use this after identifying problems with the 'problems' tool.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -84,6 +96,8 @@ Input schema type: object.
 
 Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -93,6 +107,8 @@ Input schema type: object.
 ## openFile
 
 Open a file in the Eclipse editor, optionally navigating to a specific line.
+
+Hints: non-destructive, idempotent.
 
 Input schema type: object.
 
@@ -106,6 +122,8 @@ Input schema type: object.
 
 Use open type search of Eclipse
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -115,6 +133,8 @@ Input schema type: object.
 ## problems
 
 get problems panel of Eclipse, error compilation
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -128,6 +148,8 @@ Input schema type: object.
 
 refresh eclipse files or directories
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -138,6 +160,8 @@ Input schema type: object.
 
 Refresh files from disk and save them in Eclipse, triggering configured save actions (format on save, organize imports, etc.). Use this after modifying files externally to apply Eclipse formatting preferences automatically.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -147,6 +171,8 @@ Input schema type: object.
 ## run
 
 Run an Eclipse launch configuration. Async by default with file logging.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 

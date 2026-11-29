@@ -30,6 +30,8 @@ jobs:
         run: |
           java scripts/GenerateToolCatalog.java --check
           java scripts/TestToolCatalog.java
+      - name: Verify embedded dependency classpath matches build/dependencies/pom.xml
+        run: java scripts/SyncDependencyClasspath.java --check
       - name: Download published embedded dependencies
         run: bash ./mvnw -B -f build/dependencies/pom.xml validate
       - name: Compile, run PDE tests, and assemble p2 repository

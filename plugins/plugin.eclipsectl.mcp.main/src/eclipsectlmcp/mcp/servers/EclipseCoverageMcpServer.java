@@ -28,7 +28,9 @@ public class EclipseCoverageMcpServer {
 
 	@Tool(
 		name = "runCoverage",
-		description = "Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed."
+		description = "Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed.",
+		destructive = false,
+		openWorld = true
 	)
 	public String runCoverage(
 			@ToolParam(name = "configName", description = "Name of the launch configuration to run with coverage", required = true) String configName,
@@ -38,7 +40,8 @@ public class EclipseCoverageMcpServer {
 
 	@Tool(
 		name = "getCoverageReport",
-		description = "Get overall coverage report for the last coverage session. Shows which code has been executed during tests."
+		description = "Get overall coverage report for the last coverage session. Shows which code has been executed during tests.",
+		readOnly = true
 	)
 	public String getCoverageReport() {
 		return coverageService.getCoverageReport();
@@ -46,7 +49,8 @@ public class EclipseCoverageMcpServer {
 
 	@Tool(
 		name = "getClassCoverage",
-		description = "Get detailed coverage information for a specific class, including line-by-line coverage and branch coverage. Returns annotated source with covered/uncovered lines."
+		description = "Get detailed coverage information for a specific class, including line-by-line coverage and branch coverage. Returns annotated source with covered/uncovered lines.",
+		readOnly = true
 	)
 	public String getClassCoverage(
 			@ToolParam(name = "className", description = "Class name: fully qualified (e.g., 'com.example.Calculator'), simple name (e.g., 'Calculator'), or filename (e.g., 'Calculator.java')", required = true) String className) {

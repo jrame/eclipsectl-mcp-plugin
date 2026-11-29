@@ -10,6 +10,8 @@ Version: 1.0.0. Tools: 8.
 
 Formats a Java file using Eclipse's formatter settings. This applies proper indentation, spacing, line breaks, and code style according to project-specific or workspace formatter preferences. Equivalent to pressing Ctrl+Shift+F in Eclipse.
 
+Hints: destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -22,6 +24,8 @@ Input schema type: object.
 
 Organizes imports in a Java file using Eclipse's organize imports mechanism. This removes unused imports, adds missing imports, and sorts them according to project settings. Equivalent to pressing Ctrl+Shift+O in Eclipse.
 
+Hints: destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -32,6 +36,8 @@ Input schema type: object.
 ## organizeImportsInPackage
 
 Organizes imports in all Java files within a package. This is useful for cleaning up imports across multiple files at once.
+
+Hints: destructive, idempotent.
 
 Input schema type: object.
 
@@ -44,6 +50,8 @@ Input schema type: object.
 
 Lists the structure of a Java class: fields, methods, constructors, inner types with their line ranges and full source code. MUST be called before writeJava or removeJava to inspect the current state of the file. This prevents blind overwrites by ensuring you see the current class structure first.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -55,6 +63,8 @@ Input schema type: object.
 ## removeJava
 
 Removes named members (fields, methods, inner types) from a Java class by name. Automatically runs organize imports afterward. Returns a diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+
+Hints: destructive, idempotent.
 
 Input schema type: object.
 
@@ -69,6 +79,8 @@ Input schema type: object.
 
 Removes line ranges from a Java file. Automatically runs organize imports afterward. Returns a diff and any compilation errors. REQUIRES readJava to be called first on the target file.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -81,6 +93,8 @@ Input schema type: object.
 
 Resets the readJava gate. If a filePath is provided, resets only that file. If no filePath is provided, resets all files. Use this to force re-reading a file before write/remove operations.
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -91,6 +105,8 @@ Input schema type: object.
 ## writeJava
 
 Writes a code member (method, field, constructor, inner class) into a Java class. Parses the provided source via AST to identify the member type, then replaces an existing member with the same signature or appends it if not found. Automatically runs organize imports afterward. Returns a diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+
+Hints: destructive.
 
 Input schema type: object.
 

@@ -1,6 +1,7 @@
 package eclipsectlmcp.mcp;
 
 import java.lang.reflect.Method;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,11 +20,11 @@ import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
-import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import io.modelcontextprotocol.spec.McpServerTransportProvider;
+import io.modelcontextprotocol.spec.McpStreamableServerTransportProvider;
 import jakarta.inject.Inject;
 
 @Creatable
@@ -65,7 +66,7 @@ public class McpServerFactory
         return capabilities;
     }
     /**
-     * Executes a tool call with the provided arguments.
+     * Executes a tool call with the provided arguments, bounded by the configured default tool timeout.
      * 
      * @param executor The tool executor
      * @param tool The tool definition
@@ -74,10 +75,34 @@ public class McpServerFactory
      */
     private CallToolResult executeCallTool( ToolExecutor executor, Tool tool, Map<String, Object> args )
     {
+        return executeCallTool( executor, tool, args, ToolTimeoutPolicy.defaultTimeout() );
+    }
+
+    /**
+     * Executes a tool call on the plugin tool thread pool. When the time limit elapses the worker is
+     * interrupted and an MCP error result such as {@code Error: tool 'x' timed out after 600 s} is returned.
+     */
+    CallToolResult executeCallTool( ToolExecutor executor, Tool tool, Map<String, Object> args, Duration defaultTimeout )
+    {
         try
         {
-            var result = executor.call( tool.name(), args ).get();
+            var result = executor.execute( tool.name(), args, defaultTimeout );
             return createTextCallToolResult( result );
+        }
+        catch ( ToolTimeoutException e )
+        {
+            if (logger != null) logger.warn( e.getMessage() );
+            return createErrorResult( "Error: " + e.getMessage() );
+        }
+        catch ( ToolArgumentException e )
+        {
+            // A client mistake, reported before the tool runs: readable text, no stack trace in the log.
+            return createErrorResult( "Error: " + e.getMessage() );
+        }
+        catch ( InterruptedException e )
+        {
+            Thread.currentThread().interrupt();
+            return createErrorResult( "Error: tool '" + tool.name() + "' was interrupted" );
         }
         catch ( Exception e )
         {
@@ -106,8 +131,12 @@ public class McpServerFactory
     
     public CallToolResult createErrorResult( Exception e )
     {
-        var cause = ExceptionUtils.getRootCauseMessage( e );
-        var content = new McpSchema.TextContent( "Error: " + cause );
+        return createErrorResult( "Error: " + ExceptionUtils.getRootCauseMessage( e ) );
+    }
+
+    private CallToolResult createErrorResult( String message )
+    {
+        var content = new McpSchema.TextContent( message );
         return McpSchema.CallToolResult.builder().addContent( content ).isError( true ).build();
     }
     
@@ -139,10 +168,7 @@ public class McpServerFactory
                     if ( toolParamAnnotation != null )
                     {
                         String name = ToolExecutor.toParamName( param ); 
-                        properties.put( name, 
-                                        Map.of("type",        toolParamAnnotation.type(),
-                                               "description", toolParamAnnotation.description() ) 
-                                        );
+                        properties.put( name, propertySchema( toolParamAnnotation ) );
                         if ( toolParamAnnotation.required() )
                         {
                             required.add( name );
@@ -150,12 +176,13 @@ public class McpServerFactory
                     }
                 }
                 McpSchema.JsonSchema schema = new McpSchema.JsonSchema( toolAnnotation.type(), properties, required, false, null, null );
+                String title = toolAnnotation.title().isEmpty() ? toolAnnotation.name() : toolAnnotation.title();
                 McpSchema.Tool tool = new McpSchema.Tool( toolAnnotation.name(), 
-                                                          toolAnnotation.name(), // title
+                                                          title,
                                                           toolAnnotation.description(), 
                                                           schema, 
                                                           null, //outputSchema
-                                                          null, //tool annotations
+                                                          toolAnnotations( toolAnnotation, title ),
                                                           null // tool meta 
                                                           );
                 tools.add( tool );
@@ -164,40 +191,73 @@ public class McpServerFactory
         return tools;
     }
 
+    /**
+     * JSON schema of one parameter. A union such as {@code "string|array"} is advertised as
+     * {@code "type": ["string", "array"]}; types that include {@code array} also advertise {@code items}.
+     */
+    static Map<String, Object> propertySchema( ToolParam parameter )
+    {
+        var property = new LinkedHashMap<String, Object>();
+        List<String> types = ToolContract.schemaTypes( parameter.type() );
+        property.put( "type", types.size() == 1 ? types.getFirst() : types );
+        if ( types.contains( "array" ) )
+        {
+            property.put( "items", Map.of( "type", parameter.items() ) );
+        }
+        property.put( "description", parameter.description() );
+        return property;
+    }
+
+    /**
+     * MCP behaviour hints of a tool. Read-only tools are advertised as non-destructive and idempotent whatever
+     * their other attributes, as the specification ignores those hints when {@code readOnlyHint} is true.
+     */
+    static McpSchema.ToolAnnotations toolAnnotations( eclipsectlmcp.mcp.annotations.Tool tool, String title )
+    {
+        boolean readOnly = tool.readOnly();
+        return new McpSchema.ToolAnnotations( title,
+                                              readOnly,
+                                              !readOnly && tool.destructive(),
+                                              readOnly || tool.idempotent(),
+                                              tool.openWorld(),
+                                              null ); // returnDirect: not part of the MCP specification
+    }
+
     public McpSyncServer createSyncServer( Object serverImplementation, McpServerTransportProvider transportProvider )
     {
         requireMcpServerAnnotation( serverImplementation );
-
-        var info     = createImplementationInfo( serverImplementation );
-        var toolSpecifications = createToolSpecifications( serverImplementation );
-        var capabilities = createCapabilities();
-        return McpServer.sync( transportProvider )
-                        .serverInfo( info )
-                        .capabilities( capabilities )
-                        .tools( toolSpecifications )
-                        .build();
+        return configure( McpServer.sync( transportProvider ), serverImplementation );
     }
-    public McpSyncServer createSyncServer( Object serverImplementation, HttpServletStreamableServerTransportProvider transportProvider )
+
+    public McpSyncServer createSyncServer( Object serverImplementation, McpStreamableServerTransportProvider transportProvider )
     {
         requireMcpServerAnnotation( serverImplementation );
+        return configure( McpServer.sync( transportProvider ), serverImplementation );
+    }
 
-        var info     = createImplementationInfo( serverImplementation );
-        var toolSpecifications = createToolSpecifications( serverImplementation );
-        var capabilities = createCapabilities();
-        return McpServer.sync( transportProvider )
-                .serverInfo( info )
-                .capabilities( capabilities )
-                .tools( toolSpecifications )
-                .build();
+    /** Shared configuration for single-session and streamable transports, which use distinct builders. */
+    private McpSyncServer configure( McpServer.SyncSpecification<?> specification, Object serverImplementation )
+    {
+        return specification.serverInfo( createImplementationInfo( serverImplementation ) )
+                            .capabilities( createCapabilities() )
+                            .tools( createToolSpecifications( serverImplementation ) )
+                            .build();
     }
 
     private List<SyncToolSpecification> createToolSpecifications( Object serverImplementation )
     {
         var executor = new ToolExecutor( serverImplementation );
         var tools    = extractAnnotatedTools( executor.getFunctions() );
-        if ( tools.isEmpty() )
+        if ( tools.isEmpty() && logger != null )
         {
             logger.warn( "No tools found in " + serverImplementation.getClass() );
+        }
+        // Builtin servers are kept consistent by ToolParameterContractTest; report any other mismatch.
+        var violations = ToolContract.violations( executor );
+        if ( !violations.isEmpty() && logger != null )
+        {
+            logger.warn( "Inconsistent tool parameter declarations in " + serverImplementation.getClass().getName()
+                    + ":\n" + String.join( "\n", violations ) );
         }
         // map all tools to SyncToolSpecification
         var toolSpecifications = tools.stream().map( tool -> 

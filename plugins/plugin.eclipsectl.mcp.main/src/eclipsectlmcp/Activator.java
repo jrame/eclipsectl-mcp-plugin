@@ -1,5 +1,7 @@
 package eclipsectlmcp;
 
+import org.eclipse.debug.core.DebugPlugin;
+import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.e4.core.contexts.ContextInjectionFactory;
 import org.eclipse.e4.core.contexts.EclipseContextFactory;
 import org.eclipse.e4.core.contexts.IEclipseContext;
@@ -8,6 +10,8 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.osgi.framework.BundleContext;
 
+import eclipsectlmcp.mcp.ToolThreadPool;
+import eclipsectlmcp.mcp.services.LaunchHistory;
 import eclipsectlmcp.preferences.mcp.McpHttpServerPreferencePresenter;
 import eclipsectlmcp.preferences.mcp.McpServerPreferencePresenter;
 import eclipsectlmcp.preferences.tmux.TmuxPreferencePresenter;
@@ -15,12 +19,24 @@ import eclipsectlmcp.preferences.tmux.TmuxPreferencePresenter;
 public class Activator extends AbstractUIPlugin 
 {
     private static Activator plugin = null;
+    private ILaunchManager launchManager;
     
     @Override
     public void start(BundleContext context) throws Exception 
     {
         super.start(context);
         plugin = this;
+        launchManager = DebugPlugin.getDefault().getLaunchManager();
+        LaunchHistory.getInstance().start(launchManager);
+    }
+
+    @Override
+    public void stop(BundleContext context) throws Exception
+    {
+        ToolThreadPool.shutdown();
+        LaunchHistory.getInstance().stop(launchManager);
+        plugin = null;
+        super.stop(context);
     }
     
     public static Activator getDefault()

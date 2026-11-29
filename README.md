@@ -9,7 +9,7 @@ This project is a fork of [AssistAI](https://github.com/gradusnikov/eclipse-chat
 ## Features
 
 <!-- BEGIN GENERATED MCP COUNT -->
-EclipseCtl MCP exposes **98 MCP tools** across 7 main servers, allowing AI assistants to:
+EclipseCtl MCP exposes **103 MCP tools** across 7 main servers, allowing AI assistants to:
 <!-- END GENERATED MCP COUNT -->
 
 - **Workspace State**: `getWorkspaceState` reports `Workspace status: idle|busy` and `Build status: idle|busy` for bounded client polling. Build state covers Eclipse auto/manual builds (including delayed builds); unrelated sleeping maintenance jobs do not prevent idle. This is a snapshot and does not start a build or track external Maven processes.
@@ -23,6 +23,7 @@ EclipseCtl MCP exposes **98 MCP tools** across 7 main servers, allowing AI assis
 - **Code Coverage**: Launch tests with coverage analysis, get coverage reports (requires EclEmma)
 - **Maven**: Run Maven builds, get effective POM, list dependencies
 - **Source Operations**: Organize imports, format code
+- **Java Sources**: `getSource` finds a fully qualified class on workspace Java project classpaths. It can list declared members or read the source of a class or one method, including from attached sources. For binary classes without source, it uses the optional Enhanced Class Decompiler (ECD) plugin and the engine selected in **Preferences > Java > Decompiler**.
 - **Search**: Full-text search, regex search, file pattern matching
 - **Quick Fixes**: Get and apply Eclipse Quick Fixes for compilation errors
 - **Editor Access**: Get current file, selection, console output
@@ -38,8 +39,8 @@ Tool calls preserve human-readable text and set MCP `isError=true` for reported 
 | [eclipse](docs/mcp-tools/eclipse.md) | 13 |
 | [eclipse-codegen](docs/mcp-tools/eclipse-codegen.md) | 3 |
 | [eclipse-coverage](docs/mcp-tools/eclipse-coverage.md) | 3 |
-| [eclipse-debug](docs/mcp-tools/eclipse-debug.md) | 23 |
-| [eclipse-ide](docs/mcp-tools/eclipse-ide.md) | 32 |
+| [eclipse-debug](docs/mcp-tools/eclipse-debug.md) | 26 |
+| [eclipse-ide](docs/mcp-tools/eclipse-ide.md) | 34 |
 | [eclipse-refactor](docs/mcp-tools/eclipse-refactor.md) | 16 |
 | [eclipse-source](docs/mcp-tools/eclipse-source.md) | 8 |
 <!-- END GENERATED MCP SERVERS -->
@@ -58,9 +59,31 @@ The catalogue reads the builtin registry and annotations directly from Java synt
 
 The generator rejects schema types that disagree with Java parameters and exports [the machine-readable contract](docs/mcp-tool-contract.json). Copy that generated file into the CLI repository as `tests/plugin-tool-contract.json` after API changes. `ToolParameterContractTest` checks all builtin signatures by reflection, and `TypedToolHttpTest` verifies scalar arguments through the real HTTP transport and reflective executor. These checks cover native JSON values, legacy string clients, omitted nullable arguments and invalid scalar values.
 
+### Java source by symbol
+
+Use `eclipsectl code source` to read Java source by class or method:
+
+```sh
+eclipsectl code source com.example.Foo
+eclipsectl code source com.example.Foo::
+eclipsectl code source com.example.Foo::bar
+eclipsectl code source com.example.Foo::bar/0
+eclipsectl code source com.example.Foo::bar/java.lang.String,int
+```
+
+The trailing `::` lists declared members and their signatures. Use `::bar` when the method name is unique, `/0` for the zero-parameter overload, or a comma-separated list of parameter types without generic arguments for any other overload. In MCP, pass the same value to `eclipse-ide/getSource` as `fullyQualifiedClassName`.
+
+### Launches and test sessions
+
 Java/JUnit/TestNG launch configuration creation, inspection, and environment updates are available in `eclipse-debug`. `createJavaLaunchConfiguration` accepts `type=java|junit4|junit5|testng|auto`; the default remains `java`, and TestNG requires the TestNG Eclipse plugin.
 
-Run and debug responses include `Tests (JUnit|TestNG): run: N, failed: N, skipped: N` for test launch configurations. JUnit counters come from the matching Eclipse test session (failures include errors; skips include ignored tests and failed assumptions). TestNG counters come directly from the matching native Eclipse SuiteRunInfo in the TestNG view/history; console output can be disabled. The optional adapter reads TestNG's internal model reflectively; incompatible versions report unavailable counts. Use `waitForCompletion=true` (CLI: `--wait`) for final counts. Running launches report partial counts or `results pending`; missing session/model results report `counts unavailable` instead of zero. Application launch output is unchanged.
+`run` resolves an exact configuration name first, then a case-insensitive name, then a partial name. If a fallback matches multiple configurations, it returns an error listing the matching names and launches nothing. Retry with an exact name.
+
+Run and debug responses include `Tests (JUnit|TestNG): run: N, failed: N, skipped: N` for test launch configurations. JUnit counters come from the matching Eclipse test session (failures include errors; skips include ignored tests and failed assumptions). TestNG counters come directly from the matching native Eclipse SuiteRunInfo in the TestNG view/history; console output can be disabled. The optional adapter reads TestNG's internal model reflectively; incompatible versions report unavailable counts. Use `waitForCompletion=true` (CLI: `--wait`) to wait for termination. Running launches report partial counts or `results pending`; missing session/model results report `counts unavailable` instead of zero.
+
+Run, debug, coverage, and JUnit test tools return a `Launch ID` for each execution. `listProcesses` also shows it for active processes. Use `listLaunches` to find a recent execution, `getLaunchStatus(launchId=...)` to inspect its state and exit codes, and `getLaunchConsoleOutput(launchId=...)` to read its process consoles. The console tool falls back to the per-launch log when Eclipse has removed the console and a log exists. The plugin tracks the last 50 launches observed in the current IDE session, along with any older launches still visible in Eclipse.
+
+Use `listTestSessions` to browse Eclipse's JUnit history and `getTestSession(sessionId=...)` to read counts, failing test names, and stack traces for one session. JUnit sessions started by Eclipse use their launch ID. Imported JUnit sessions have a session ID of their own. Eclipse's JUnit history preference controls how many completed sessions remain available.
 
 ## Installation
 
@@ -87,8 +110,8 @@ Eclipse installation with PDE and JDK 21, open `site/site.xml`, then click
 Keep `site/site.xml` in Git; its generated plugin JARs and p2 metadata are ignored.
 After changing the version in `features/feature.eclipsectl.mcp/feature.xml`, update
 the feature entry in `site/site.xml` too (both `version` and the JAR filename).
-For example, version `1.0.1.qualifier` uses
-`features/eclipsectlmcp_1.0.1.qualifier.jar`. A reference to an older feature
+For example, version `1.0.3.qualifier` uses
+`features/eclipsectlmcp_1.0.3.qualifier.jar`. A reference to an older feature
 version can prevent **Build** and **Build All** from exporting the current projects.
 
 On a fresh clone, first download the embedded dependencies using the bootstrap
@@ -131,6 +154,13 @@ Never point the test runtime at your development workspace. Test reports are und
 the test module's `target/surefire-reports/`.
 EclEmma remains optional for the installed plugin. The test bundle requires it
 for coverage export tests, including JaCoCo binary round trips.
+
+`JavaSourceIntegrationTest` checks attached JAR sources and missing ECD. To also
+exercise native decompilation, set `ECLIPSECTL_ECD_TEST_BUNDLES` to a local directory
+containing the installed `org.sf.feeling.decompiler*.jar` bundles before running
+the tests. This activates the `ecd-integration` Maven profile, which also includes
+ECD's Eclipse Help dependency. ECD is loaded only into the isolated PDE runtime;
+otherwise the native ECD test is skipped.
 
 GitHub Actions runs the same bootstrap and `clean verify` for pull requests
 and main pushes. Publishing waits for success and uploads the generated p2
@@ -354,7 +384,7 @@ MCP `isError=true`; warnings alone do not. `maxProblems` limits displayed detail
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for development guidelines and architecture documentation.
+See [AGENTS.md](AGENTS.md) for development guidelines and architecture documentation.
 
 ## License
 

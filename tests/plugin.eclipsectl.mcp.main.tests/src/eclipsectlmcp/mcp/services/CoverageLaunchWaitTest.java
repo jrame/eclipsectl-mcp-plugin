@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchConfigurationType;
+import org.eclipse.debug.core.Launch;
 import org.eclipse.jdt.internal.junit.JUnitCorePlugin;
 import org.eclipse.jdt.internal.junit.model.TestRunSession;
 import org.eclipse.swt.widgets.Display;
@@ -252,10 +253,6 @@ public class CoverageLaunchWaitTest {
 	}
 
 	private static ILaunch launch() {
-		return (ILaunch) Proxy.newProxyInstance(ILaunch.class.getClassLoader(),
-				new Class<?>[] { ILaunch.class }, (proxy, method, args) -> {
-					if (method.getName().equals("getLaunchConfiguration")) return null;
-					throw new AssertionError("Unexpected launch operation: " + method.getName());
-				});
+		return new Launch(null, "coverage", null);
 	}
 }

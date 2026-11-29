@@ -229,7 +229,7 @@ public class ConsoleService
      * @param maxLines Maximum number of lines to retrieve
      * @return The extracted console content
      */
-    private String getTextConsoleContent(TextConsole textConsole, int maxLines) 
+    static String getTextConsoleContent(TextConsole textConsole, int maxLines)
     {
         IDocument document = textConsole.getDocument();
         if (document == null) 
@@ -311,7 +311,7 @@ public class ConsoleService
      * @param maxLines Maximum number of lines to extract
      * @return The extracted lines as a string
      */
-    private String extractLastLines(String fullContent, int maxLines) 
+    private static String extractLastLines(String fullContent, int maxLines)
     {
         Objects.requireNonNull(fullContent, "Console content cannot be null");
         

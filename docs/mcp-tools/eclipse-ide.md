@@ -4,11 +4,13 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 32.
+Version: 1.0.0. Tools: 34.
 
 ## buildProjects
 
 Run an Eclipse incremental or full build and wait for completion. Builds requested projects and their dependencies, plus dependent projects by default. Returns per-project error/warning counts and problem locations. Timeout includes scheduling wait and requests cancellation; incomplete builds are errors. Compiles saved resources, not unsaved editor changes.
+
+Hints: non-destructive, idempotent.
 
 Input schema type: object.
 
@@ -24,6 +26,8 @@ Input schema type: object.
 
 Creates a directory (and any missing parent directories) within a project. Useful for creating package structures or resource folders.
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -34,6 +38,8 @@ Input schema type: object.
 ## createJavaProject
 
 Create and open a new Java project using Eclipse JDT. Requires a nonexistent target and an existing parent directory. Uses the configured default JRE unless javaVersion is supplied; never downloads a JDK or overwrites files. Optional JUnit 5 uses test -&gt; bin-test.
+
+Hints: non-destructive.
 
 Input schema type: object.
 
@@ -48,38 +54,46 @@ Input schema type: object.
 
 Searches for a plain substring in workspace files using Eclipse's text search engine.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | containingText | string | String | Yes | Text that must be contained in a line (plain substring, not regex) |
-| fileNamePatterns | string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
+| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
 
 ## fileSearchRegExp
 
 Searches workspace files using a Java regular expression via Eclipse's text search engine.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | pattern | string | String | Yes | Java regular expression |
-| fileNamePatterns | string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
+| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
 
 ## findFiles
 
 Finds workspace files matching the given glob patterns.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| fileNamePatterns | string | Object | No | Glob patterns. Accepts either an array (e.g. &#91;"&#42;.java", "pom.xml"&#93;) or a string (e.g. "&#42;.java, pom.xml"). If omitted, defaults to '&#42;' |
+| fileNamePatterns | string or array of string | Object | No | Glob patterns. Accepts either an array (e.g. &#91;"&#42;.java", "pom.xml"&#93;) or a string (e.g. "&#42;.java, pom.xml"). If omitted, defaults to '&#42;' |
 | maxResults | string | String | No | Maximum number of results to return (default: 200) |
 
 ## findTestClasses
 
 Finds all test classes in a project.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -91,6 +105,8 @@ Input schema type: object.
 
 Formats code according to the current Eclipse formatter settings.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -101,6 +117,8 @@ Input schema type: object.
 ## getCompilationErrors
 
 Retrieves compilation errors and problems from the workspace or a specific project. Can filter by severity level.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -114,6 +132,8 @@ Input schema type: object.
 
 Retrieves the recent output from Eclipse console(s).
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -126,6 +146,8 @@ Input schema type: object.
 
 Gets information about the currently active file in the Eclipse editor.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -134,6 +156,8 @@ No parameters.
 
 Gets the currently selected text or lines in the active editor.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -141,6 +165,8 @@ No parameters.
 ## getEffectivePom
 
 Gets the effective POM for a Maven project.
+
+Hints: read-only, idempotent, open-world.
 
 Input schema type: object.
 
@@ -152,6 +178,8 @@ Input schema type: object.
 
 Get the JavaDoc for the given compilation unit.  For example,a class B defined as a member type of a class A in package x.y should have athe fully qualified name "x.y.A.B".Note that in order to be found, a type name (or its top level enclosingtype name) must match its corresponding compilation unit name.
 
+Hints: read-only, idempotent, open-world.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -161,6 +189,8 @@ Input schema type: object.
 ## getMethodCallHierarchy
 
 Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees).
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -175,6 +205,8 @@ Input schema type: object.
 
 Lists all open editors in Eclipse, marking the active editor with &#42;. Shows file paths and modified (unsaved) status.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -182,6 +214,8 @@ No parameters.
 ## getProjectDependencies
 
 Gets Maven project dependencies.
+
+Hints: read-only, idempotent, open-world.
 
 Input schema type: object.
 
@@ -193,6 +227,8 @@ Input schema type: object.
 
 Get the file and folder structure of a specified project in a hierarchical format suitable for LLM processing.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -203,6 +239,8 @@ Input schema type: object.
 
 Retrieves the properties and configuration of a specified project.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -211,17 +249,34 @@ Input schema type: object.
 
 ## getSource
 
-Get the source for the given class.
+Read a Java class or one declared method from workspace or attached source. Use Class:: to list declared members and signatures. For binary classes without source, use Enhanced Class Decompiler with the engine configured in Eclipse (requires ECD).
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| fullyQualifiedClassName | string | String | Yes | A fully qualified class name of the Java class |
+| fullyQualifiedClassName | string | String | Yes | Fully qualified class name, optionally followed by :: to list members, ::method for a unique method, ::method/0 for a method with no parameters, or ::method/Type1,Type2 to select a signature. |
+
+## getTestSession
+
+Get one JUnit session's test counts and the names and stack traces of its failures and errors.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| sessionId | string | String | Yes | Session ID from listTestSessions, or the launch ID for a JUnit execution. |
+| maxFailures | integer | Integer | No | Maximum number of failures and errors to show with traces. Default: 20. |
 
 ## getWorkspaceInfo
 
 Gets workspace information including location, project counts, Java version, and Eclipse product info.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -231,6 +286,8 @@ No parameters.
 
 Read workspace and auto/manual build job state. Includes running/waiting jobs and delayed builds; excludes unrelated sleeping maintenance jobs. Does not start a build.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -238,6 +295,8 @@ No parameters.
 ## importProject
 
 Import a project from a directory into the Eclipse workspace. Automatically detects project type (Eclipse project with .project file, Maven project with pom.xml, or generic project).
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 
@@ -250,6 +309,8 @@ Input schema type: object.
 
 Lists all available Maven projects in the workspace.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -258,13 +319,29 @@ No parameters.
 
 List all available projects in the workspace with their detected natures (Java, C/C++, etc.).
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
 
+## listTestSessions
+
+List recent JUnit sessions from Eclipse's test history, newest first, with IDs, states, and test counts.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| limit | integer | Integer | No | Maximum number of JUnit sessions to show. Default: 10. |
+
 ## readProjectResource
 
 Read the content of a text resource from a specified project.
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -277,6 +354,8 @@ Input schema type: object.
 
 Runs all tests in the workspace or in a specified project if projectName is provided.
 
+Hints: non-destructive, open-world.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -287,6 +366,8 @@ Input schema type: object.
 ## runClassTests
 
 Runs tests for a specific class and returns the results.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 
@@ -299,6 +380,8 @@ Input schema type: object.
 ## runMavenBuild
 
 Runs a Maven build with the specified goals on a project.
+
+Hints: destructive, open-world.
 
 Input schema type: object.
 
@@ -313,6 +396,8 @@ Input schema type: object.
 
 Runs tests in a specific package and returns the results.
 
+Hints: non-destructive, open-world.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -324,6 +409,8 @@ Input schema type: object.
 ## runTestMethod
 
 Runs a specific test method and returns the results.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 
@@ -338,10 +425,12 @@ Input schema type: object.
 
 Searches for a plain text string across workspace files and replaces all occurrences with the replacement text. Returns a summary of files modified and match counts.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | containingText | string | String | Yes | The text to search for (plain substring, not regex) |
 | replacementText | string | String | Yes | The replacement text |
-| fileNamePatterns | string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
+| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |

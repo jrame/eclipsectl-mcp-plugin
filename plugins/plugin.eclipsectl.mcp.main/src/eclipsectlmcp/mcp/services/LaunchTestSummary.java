@@ -2,7 +2,6 @@ package eclipsectlmcp.mcp.services;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.debug.core.ILaunch;
-import org.eclipse.jdt.internal.junit.JUnitCorePlugin;
 import org.eclipse.jdt.internal.junit.model.TestRunSession;
 
 /** Test counters belonging to one launch, including launches still in progress. */
@@ -19,14 +18,10 @@ public final class LaunchTestSummary {
 			}
 			String type = launch.getLaunchConfiguration().getType().getIdentifier();
 			if ("org.eclipse.jdt.junit.launchconfig".equals(type)) {
-				for (TestRunSession session : JUnitCorePlugin.getModel().getTestRunSessions()) {
-					// Names are insufficient: concurrent/repeated launches can share a configuration.
-					if (session.getLaunch() == launch) {
-						return counters("JUnit", session.getStartedCount(),
-								session.getFailureCount() + session.getErrorCount(),
-								session.getIgnoredCount() + session.getAssumptionFailureCount())
-								+ (!launch.isTerminated() || session.isRunning() ? " (in progress)" : "");
-					}
+				TestRunSession session = JUnitSessionService.find(launch);
+				if (session != null) {
+					return "\nTests (JUnit): " + JUnitSessionService.counts(session)
+							+ (!launch.isTerminated() || session.isRunning() ? " (in progress)" : "");
 				}
 				return unavailable("JUnit", launch.isTerminated());
 			}

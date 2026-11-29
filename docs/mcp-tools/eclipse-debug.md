@@ -4,13 +4,15 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 23.
+Version: 1.0.0. Tools: 26.
 
 Eclipse debugging tools for breakpoint management, debug session control, and runtime inspection
 
 ## addBreakpoint
 
 Add a line breakpoint to a Java file with optional condition and hit count
+
+Hints: non-destructive.
 
 Input schema type: object.
 
@@ -25,6 +27,8 @@ Input schema type: object.
 ## createJavaLaunchConfiguration
 
 Create a local Java Application, JUnit 4, JUnit 5, or TestNG launch configuration. The type can be explicit or auto-detected from resolved test annotations/imports. Existing names are rejected by default.
+
+Hints: non-destructive.
 
 Input schema type: object.
 
@@ -45,6 +49,8 @@ Input schema type: object.
 
 Disable a breakpoint without removing it (keeps condition and hit count)
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -56,6 +62,8 @@ Input schema type: object.
 ## enableBreakpoint
 
 Enable a previously disabled breakpoint
+
+Hints: non-destructive, idempotent.
 
 Input schema type: object.
 
@@ -69,6 +77,8 @@ Input schema type: object.
 
 Evaluate an expression in the current debug context (limited implementation - use getVariables for simple variable inspection)
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -80,6 +90,8 @@ Input schema type: object.
 
 Get the current debug session status including state, location, thread count, and breakpoint count
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -88,6 +100,8 @@ No parameters.
 
 Show the type, modes, Java launch attributes, working directory, and environment of a launch configuration. Environment values are hidden by default.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -95,9 +109,36 @@ Input schema type: object.
 | configName | string | String | Yes | Exact launch configuration name |
 | includeEnvironmentValues | boolean | Boolean | No | If true, includes environment values, which may expose secrets. Default: false. |
 
+## getLaunchConsoleOutput
+
+Get recent process console output for an exact launch ID. Uses the launch log if Eclipse has removed the consoles and a log is available.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| launchId | string | String | Yes | Launch ID returned by a launch tool, listLaunches, or listProcesses. |
+| maxLines | integer | Integer | No | Maximum recent lines per console or log. Default: 100. |
+
+## getLaunchStatus
+
+Get the state, processes, exit codes, log path, and available test counts for an exact launch ID.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| launchId | string | String | Yes | Launch ID returned by a launch tool, listLaunches, or listProcesses. |
+
 ## getStackTrace
 
 Get the current stack trace with smart filtering to avoid overwhelming framework dumps
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -111,6 +152,8 @@ Input schema type: object.
 
 Get local variables from a stack frame with their names, types, and values
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -121,13 +164,29 @@ Input schema type: object.
 
 List all breakpoints in the workspace with their status, conditions, and locations
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
 
+## listLaunches
+
+List recent active and terminated executions, newest first, with their launch IDs, modes, and states.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| limit | integer | Integer | No | Maximum number of launches to show. Default: 20. |
+
 ## listProcesses
 
-List all active processes (run, debug, coverage modes) with their status and configuration names
+List all active processes (run, debug, coverage modes) with their status, configuration names, and launch IDs
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -137,6 +196,8 @@ No parameters.
 
 List all available run configurations (launch configurations) in the workspace, including debug, run, and coverage modes
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -144,6 +205,8 @@ No parameters.
 ## listThreads
 
 List all threads in the debug session with their state (running/suspended/stepping), current location if suspended, and which thread is focused
+
+Hints: read-only, idempotent.
 
 Input schema type: object.
 
@@ -154,6 +217,8 @@ Input schema type: object.
 ## removeBreakpoint
 
 Remove a breakpoint from a Java file
+
+Hints: destructive, idempotent.
 
 Input schema type: object.
 
@@ -167,6 +232,8 @@ Input schema type: object.
 
 Resume execution until next breakpoint or program termination (F8)
 
+Hints: non-destructive, open-world.
+
 Input schema type: object.
 
 No parameters.
@@ -174,6 +241,8 @@ No parameters.
 ## runDebug
 
 Launch a debug configuration by name. Async by default with file logging. Use listDebugConfigurations to see available configurations.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 
@@ -186,6 +255,8 @@ Input schema type: object.
 
 Focus a thread by name for subsequent debug commands (step, getVariables, etc.). Pass empty threadName to reset to auto-select mode.
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -197,6 +268,8 @@ Input schema type: object.
 
 Step into the next method call (F5). Requires suspended debug session.
 
+Hints: non-destructive, open-world.
+
 Input schema type: object.
 
 No parameters.
@@ -204,6 +277,8 @@ No parameters.
 ## stepOver
 
 Step over the current line (F6). Requires suspended debug session.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 
@@ -213,6 +288,8 @@ No parameters.
 
 Step out of the current method (F7). Requires suspended debug session.
 
+Hints: non-destructive, open-world.
+
 Input schema type: object.
 
 No parameters.
@@ -220,6 +297,8 @@ No parameters.
 ## suspend
 
 Suspend the current debug session to inspect state
+
+Hints: non-destructive, idempotent.
 
 Input schema type: object.
 
@@ -229,6 +308,8 @@ No parameters.
 
 Terminate the current debug session and stop the running program
 
+Hints: destructive.
+
 Input schema type: object.
 
 No parameters.
@@ -237,12 +318,14 @@ No parameters.
 
 Update environment variables for an existing launch configuration. Supports merging, full replacement, explicit removal, and native environment inheritance.
 
+Hints: destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | configName | string | String | Yes | Exact launch configuration name |
 | variables | object | Map&lt;String, String&gt; | No | Optional object mapping variable names to string values to merge or use as the complete replacement. |
-| removeVariables | array | List&lt;String&gt; | No | Optional array of variable names to remove in merge mode. |
+| removeVariables | array of string | List&lt;String&gt; | No | Optional array of variable names to remove in merge mode. |
 | updateMode | string | String | No | Environment update mode: 'merge' (default) or 'replace'. |
 | appendSystemEnvironment | boolean | Boolean | No | Optional native environment inheritance setting. Omit to keep the current value. |

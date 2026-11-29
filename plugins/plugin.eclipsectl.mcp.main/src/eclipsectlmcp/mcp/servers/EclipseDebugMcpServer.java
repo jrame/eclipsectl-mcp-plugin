@@ -15,6 +15,7 @@ import eclipsectlmcp.mcp.services.DebugSessionControlService;
 import eclipsectlmcp.mcp.services.DebugInspectionService;
 import eclipsectlmcp.mcp.services.DebugContextService;
 import eclipsectlmcp.mcp.services.LaunchConfigurationService;
+import eclipsectlmcp.mcp.services.LaunchExecutionService;
 
 /**
  * MCP server providing Eclipse debugging capabilities.
@@ -44,11 +45,15 @@ public class EclipseDebugMcpServer {
 	@Inject
 	private LaunchConfigurationService launchConfigurationService;
 
+	@Inject
+	private LaunchExecutionService launchExecutionService;
+
 	// ========== Breakpoint Management ==========
 
 	@Tool(
 		name = "addBreakpoint",
-		description = "Add a line breakpoint to a Java file with optional condition and hit count"
+		description = "Add a line breakpoint to a Java file with optional condition and hit count",
+		destructive = false
 	)
 	public String addBreakpoint(
 			@ToolParam(name = "filePath", description = "Path to the file (relative or absolute)", required = true) String filePath,
@@ -61,7 +66,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "removeBreakpoint",
-		description = "Remove a breakpoint from a Java file"
+		description = "Remove a breakpoint from a Java file",
+		idempotent = true
 	)
 	public String removeBreakpoint(
 			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
@@ -72,7 +78,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "listBreakpoints",
-		description = "List all breakpoints in the workspace with their status, conditions, and locations"
+		description = "List all breakpoints in the workspace with their status, conditions, and locations",
+		readOnly = true
 	)
 	public String listBreakpoints() {
 		return breakpointService.listBreakpoints();
@@ -80,7 +87,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "enableBreakpoint",
-		description = "Enable a previously disabled breakpoint"
+		description = "Enable a previously disabled breakpoint",
+		destructive = false,
+		idempotent = true
 	)
 	public String enableBreakpoint(
 			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
@@ -91,7 +100,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "disableBreakpoint",
-		description = "Disable a breakpoint without removing it (keeps condition and hit count)"
+		description = "Disable a breakpoint without removing it (keeps condition and hit count)",
+		destructive = false,
+		idempotent = true
 	)
 	public String disableBreakpoint(
 			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
@@ -104,7 +115,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "listThreads",
-		description = "List all threads in the debug session with their state (running/suspended/stepping), current location if suspended, and which thread is focused"
+		description = "List all threads in the debug session with their state (running/suspended/stepping), current location if suspended, and which thread is focused",
+		readOnly = true
 	)
 	public String listThreads(
 			@ToolParam(name = "sessionName", description = "Optional debug session name (uses focused or first active session if omitted)", required=false) String sessionName) {
@@ -113,7 +125,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "selectThread",
-		description = "Focus a thread by name for subsequent debug commands (step, getVariables, etc.). Pass empty threadName to reset to auto-select mode."
+		description = "Focus a thread by name for subsequent debug commands (step, getVariables, etc.). Pass empty threadName to reset to auto-select mode.",
+		destructive = false,
+		idempotent = true
 	)
 	public String selectThread(
 			@ToolParam(name = "threadName", description = "Name of the thread to focus (e.g., 'main'). Empty to reset focus.", required = true) String threadName,
@@ -123,17 +137,39 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "listProcesses",
-		description = "List all active processes (run, debug, coverage modes) with their status and configuration names"
+		description = "List all active processes (run, debug, coverage modes) with their status, configuration names, and launch IDs",
+		readOnly = true
 	)
 	public String listProcesses() {
 		return contextService.listProcesses();
+	}
+
+	@Tool(name = "listLaunches", description = "List recent active and terminated executions, newest first, with their launch IDs, modes, and states.", readOnly = true)
+	public String listLaunches(
+			@ToolParam(name = "limit", description = "Maximum number of launches to show. Default: 20.", required = false, type = "integer") Integer limit) {
+		return launchExecutionService.listLaunches(limit);
+	}
+
+	@Tool(name = "getLaunchStatus", description = "Get the state, processes, exit codes, log path, and available test counts for an exact launch ID.", readOnly = true)
+	public String getLaunchStatus(
+			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool, listLaunches, or listProcesses.", required = true) String launchId) {
+		return launchExecutionService.getLaunchStatus(launchId);
+	}
+
+	@Tool(name = "getLaunchConsoleOutput", description = "Get recent process console output for an exact launch ID. Uses the launch log if Eclipse has removed the consoles and a log is available.", readOnly = true)
+	public String getLaunchConsoleOutput(
+			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool, listLaunches, or listProcesses.", required = true) String launchId,
+			@ToolParam(name = "maxLines", description = "Maximum recent lines per console or log. Default: 100.", required = false, type = "integer") Integer maxLines) {
+		return launchExecutionService.getLaunchConsoleOutput(launchId, maxLines);
 	}
 
 	// ========== Debug Session Control ==========
 
 	@Tool(
 		name = "runDebug",
-		description = "Launch a debug configuration by name. Async by default with file logging. Use listDebugConfigurations to see available configurations."
+		description = "Launch a debug configuration by name. Async by default with file logging. Use listDebugConfigurations to see available configurations.",
+		destructive = false,
+		openWorld = true
 	)
 	public String runDebug(
 			@ToolParam(name = "configName", description = "Name of the debug configuration", required = true) String configName,
@@ -143,7 +179,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "listRunConfigurations",
-		description = "List all available run configurations (launch configurations) in the workspace, including debug, run, and coverage modes"
+		description = "List all available run configurations (launch configurations) in the workspace, including debug, run, and coverage modes",
+		readOnly = true
 	)
 	public String listRunConfigurations() {
 		return sessionControlService.listRunConfigurations();
@@ -151,7 +188,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "createJavaLaunchConfiguration",
-		description = "Create a local Java Application, JUnit 4, JUnit 5, or TestNG launch configuration. The type can be explicit or auto-detected from resolved test annotations/imports. Existing names are rejected by default."
+		description = "Create a local Java Application, JUnit 4, JUnit 5, or TestNG launch configuration. The type can be explicit or auto-detected from resolved test annotations/imports. Existing names are rejected by default.",
+		destructive = false
 	)
 	public String createJavaLaunchConfiguration(
 			@ToolParam(name = "mainClass", description = "Target Java class. For type='java' it must declare a main method; for test types it is the test class. Prefer a fully qualified name.", required = true) String mainClass,
@@ -179,7 +217,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "getLaunchConfiguration",
-		description = "Show the type, modes, Java launch attributes, working directory, and environment of a launch configuration. Environment values are hidden by default."
+		description = "Show the type, modes, Java launch attributes, working directory, and environment of a launch configuration. Environment values are hidden by default.",
+		readOnly = true
 	)
 	public String getLaunchConfiguration(
 			@ToolParam(name = "configName", description = "Exact launch configuration name", required = true) String configName,
@@ -189,7 +228,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "updateLaunchEnvironment",
-		description = "Update environment variables for an existing launch configuration. Supports merging, full replacement, explicit removal, and native environment inheritance."
+		description = "Update environment variables for an existing launch configuration. Supports merging, full replacement, explicit removal, and native environment inheritance.",
+		idempotent = true
 	)
 	public String updateLaunchEnvironment(
 			@ToolParam(name = "configName", description = "Exact launch configuration name", required = true) String configName,
@@ -203,7 +243,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "stepInto",
-		description = "Step into the next method call (F5). Requires suspended debug session."
+		description = "Step into the next method call (F5). Requires suspended debug session.",
+		destructive = false,
+		openWorld = true
 	)
 	public String stepInto() {
 		return sessionControlService.stepInto();
@@ -211,7 +253,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "stepOver",
-		description = "Step over the current line (F6). Requires suspended debug session."
+		description = "Step over the current line (F6). Requires suspended debug session.",
+		destructive = false,
+		openWorld = true
 	)
 	public String stepOver() {
 		return sessionControlService.stepOver();
@@ -219,7 +263,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "stepReturn",
-		description = "Step out of the current method (F7). Requires suspended debug session."
+		description = "Step out of the current method (F7). Requires suspended debug session.",
+		destructive = false,
+		openWorld = true
 	)
 	public String stepReturn() {
 		return sessionControlService.stepReturn();
@@ -227,7 +273,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "resume",
-		description = "Resume execution until next breakpoint or program termination (F8)"
+		description = "Resume execution until next breakpoint or program termination (F8)",
+		destructive = false,
+		openWorld = true
 	)
 	public String resume() {
 		return sessionControlService.resume();
@@ -235,7 +283,9 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "suspend",
-		description = "Suspend the current debug session to inspect state"
+		description = "Suspend the current debug session to inspect state",
+		destructive = false,
+		idempotent = true
 	)
 	public String suspend() {
 		return sessionControlService.suspend();
@@ -253,7 +303,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "getStackTrace",
-		description = "Get the current stack trace with smart filtering to avoid overwhelming framework dumps"
+		description = "Get the current stack trace with smart filtering to avoid overwhelming framework dumps",
+		readOnly = true
 	)
 	public String getStackTrace(
 			@ToolParam(name = "maxDepth", description = "Maximum number of frames to return (default 10)", type="integer", required=false) Integer maxDepth,
@@ -264,7 +315,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "getVariables",
-		description = "Get local variables from a stack frame with their names, types, and values"
+		description = "Get local variables from a stack frame with their names, types, and values",
+		readOnly = true
 	)
 	public String getVariables(
 			@ToolParam(name = "stackFrameIndex", description = "Index of the stack frame (0 = top, default 0)", type="integer", required=false) Integer stackFrameIndex) {
@@ -273,7 +325,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "evaluateExpression",
-		description = "Evaluate an expression in the current debug context (limited implementation - use getVariables for simple variable inspection)"
+		description = "Evaluate an expression in the current debug context (limited implementation - use getVariables for simple variable inspection)",
+		readOnly = true
 	)
 	public String evaluateExpression(
 			@ToolParam(name = "expression", description = "Expression to evaluate", required = true) String expression,
@@ -283,7 +336,8 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "getDebugStatus",
-		description = "Get the current debug session status including state, location, thread count, and breakpoint count"
+		description = "Get the current debug session status including state, location, thread count, and breakpoint count",
+		readOnly = true
 	)
 	public String getDebugStatus() {
 		return contextService.getDebugStatus();

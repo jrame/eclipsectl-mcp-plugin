@@ -20,4 +20,7 @@ public class PreferenceConstants
     public static final String ECLIPSECTL_MCP_HTTP_PORT = "EclipseCtlMcpHttpPort";
     public static final String ECLIPSECTL_MCP_HTTP_AUTH_TOKEN = "EclipseCtlMcpHttpToken";
     public static final String ECLIPSECTL_MCP_HTTP_ENABLED = "EclipseCtlMcpHttpEnabled";
+
+    // MCP tool execution: global time limit in seconds for one tool call (0 = no limit)
+    public static final String ECLIPSECTL_MCP_TOOL_TIMEOUT_SECONDS = "EclipseCtlMcpToolTimeoutSeconds";
 }

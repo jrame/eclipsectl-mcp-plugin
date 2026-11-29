@@ -10,6 +10,8 @@ Version: 1.0.0. Tools: 3.
 
 Generate getter and/or setter methods for fields in a Java class. This is one of the most frequent boilerplate code generation operations. The tool will automatically detect field types, generate appropriate method signatures, and avoid creating duplicate methods.
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -26,6 +28,8 @@ Input schema type: object.
 
 Generate toString(), equals(), and/or hashCode() methods for a Java class based on its fields. These are standard methods used for object representation, equality comparison, and hash-based collections. The tool will generate methods following Java best practices and avoid creating duplicates.
 
+Hints: non-destructive, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -41,6 +45,8 @@ Input schema type: object.
 ## implementOverrideMethods
 
 Implement or override methods from superclass or interfaces. This tool finds unimplemented abstract methods and generates skeleton implementations with appropriate @Override annotations and TODO comments. Useful when implementing interfaces or extending abstract classes.
+
+Hints: non-destructive, idempotent.
 
 Input schema type: object.
 

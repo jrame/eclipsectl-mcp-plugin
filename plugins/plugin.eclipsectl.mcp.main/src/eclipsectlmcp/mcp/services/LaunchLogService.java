@@ -48,10 +48,14 @@ public class LaunchLogService {
 		File logDir = getLogDirectory();
 		String timestamp = LocalDateTime.now().format(TIMESTAMP_FORMAT);
 		String safeConfigName = configName.replaceAll("[^a-zA-Z0-9._-]", "_");
-		File logFile = new File(logDir, safeConfigName + "_" + timestamp + ".log");
+		if (safeConfigName.length() > 128) {
+			safeConfigName = safeConfigName.substring(0, 128);
+		}
+		File logFile = new File(logDir, safeConfigName + "_" + timestamp + "_" + LaunchHistory.id(launch) + ".log");
 
 		try {
 			PrintWriter writer = new PrintWriter(new FileWriter(logFile, true), true);
+			launch.setAttribute(LaunchHistory.LOG_PATH, logFile.getAbsolutePath());
 			Instant startTime = Instant.now();
 
 			// Write header
@@ -63,11 +67,7 @@ public class LaunchLogService {
 			LogEntry entry = new LogEntry(writer, logFile, startTime, launch);
 			activeLaunches.put(launch, entry);
 
-			// Attach stream listeners to all processes
-			attachStreamListeners(launch, writer);
-
-			// Start daemon thread to detect termination
-			startTerminationWatcher(launch, entry, configName, mode);
+			startTerminationWatcher(launch, entry, configName);
 
 			return logFile.getAbsolutePath();
 
@@ -108,26 +108,14 @@ public class LaunchLogService {
 		return null;
 	}
 
-	private void attachStreamListeners(ILaunch launch, PrintWriter writer) {
-		// Wait briefly for the process to appear, then attach once
-		Thread attachThread = new Thread(() -> {
-			try {
-				// Poll until processes are available (max 5s)
-				for (int i = 0; i < 10; i++) {
-					if (launch.getProcesses().length > 0) {
-						break;
-					}
-					Thread.sleep(500);
-				}
-				for (IProcess process : launch.getProcesses()) {
-					attachToProcess(process, writer);
-				}
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-			}
-		}, "LaunchLog-Attach");
-		attachThread.setDaemon(true);
-		attachThread.start();
+	private void attachStreamListeners(ILaunch launch, PrintWriter writer) throws InterruptedException {
+		// Wait briefly for processes to appear, even for launches that return before creating them.
+		for (int i = 0; i < 10 && launch.getProcesses().length == 0; i++) {
+			Thread.sleep(POLL_INTERVAL_MS);
+		}
+		for (IProcess process : launch.getProcesses()) {
+			attachToProcess(process, writer);
+		}
 	}
 
 	private void attachToProcess(IProcess process, PrintWriter writer) {
@@ -171,15 +159,17 @@ public class LaunchLogService {
 		});
 	}
 
-	private void startTerminationWatcher(ILaunch launch, LogEntry entry, String configName, String mode) {
+	private void startTerminationWatcher(ILaunch launch, LogEntry entry, String configName) {
 		Thread watcher = new Thread(() -> {
-			while (!isTerminated(launch)) {
-				try {
+			try {
+				// Copy buffered output before writing the footer, including for already terminated launches.
+				attachStreamListeners(launch, entry.writer);
+				while (!isTerminated(launch)) {
 					Thread.sleep(POLL_INTERVAL_MS);
-				} catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-					return;
 				}
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+				return;
 			}
 
 			// Write footer

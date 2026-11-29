@@ -16,7 +16,7 @@ public class EclipseSourceMcpServer
     @Inject
     private SourceEditingService codeEditingService;
 
-    @Tool(name="organizeImports", description="Organizes imports in a Java file using Eclipse's organize imports mechanism. This removes unused imports, adds missing imports, and sorts them according to project settings. Equivalent to pressing Ctrl+Shift+O in Eclipse.", type="object")
+    @Tool(name="organizeImports", description="Organizes imports in a Java file using Eclipse's organize imports mechanism. This removes unused imports, adds missing imports, and sorts them according to project settings. Equivalent to pressing Ctrl+Shift+O in Eclipse.", type="object", idempotent=true)
     public String organizeImports(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/", required=true) String filePath)
@@ -24,7 +24,7 @@ public class EclipseSourceMcpServer
         return codeEditingService.organizeImports(projectName, filePath);
     }
 
-    @Tool(name="organizeImportsInPackage", description="Organizes imports in all Java files within a package. This is useful for cleaning up imports across multiple files at once.", type="object")
+    @Tool(name="organizeImportsInPackage", description="Organizes imports in all Java files within a package. This is useful for cleaning up imports across multiple files at once.", type="object", idempotent=true)
     public String organizeImportsInPackage(
         @ToolParam(name="projectName", description="The name of the project containing the package. Optional if package is unique across projects.", required=false) String projectName,
         @ToolParam(name="packageName", description="The fully qualified package name (e.g., 'com.example.mypackage')", required=true) String packageName)
@@ -32,7 +32,7 @@ public class EclipseSourceMcpServer
         return codeEditingService.organizeImportsInPackage(projectName, packageName);
     }
 
-    @Tool(name="formatFile", description="Formats a Java file using Eclipse's formatter settings. This applies proper indentation, spacing, line breaks, and code style according to project-specific or workspace formatter preferences. Equivalent to pressing Ctrl+Shift+F in Eclipse.", type="object")
+    @Tool(name="formatFile", description="Formats a Java file using Eclipse's formatter settings. This applies proper indentation, spacing, line breaks, and code style according to project-specific or workspace formatter preferences. Equivalent to pressing Ctrl+Shift+F in Eclipse.", type="object", idempotent=true)
     public String formatFile(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/", required=true) String filePath,
@@ -46,7 +46,7 @@ public class EclipseSourceMcpServer
 
     @Tool(name="readJava", description="Lists the structure of a Java class: fields, methods, constructors, inner types with their line ranges and full source code. "
         + "MUST be called before writeJava or removeJava to inspect the current state of the file. "
-        + "This prevents blind overwrites by ensuring you see the current class structure first.", type="object")
+        + "This prevents blind overwrites by ensuring you see the current class structure first.", type="object", readOnly=true)
     public String readJava(
         @ToolParam(name="projectName", description="The name of the project. Optional if file path is unique or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="Path to the Java file (e.g., 'src/com/example/MyClass.java')", required=true) String filePath,
@@ -70,7 +70,7 @@ public class EclipseSourceMcpServer
 
     @Tool(name="removeJava", description="Removes named members (fields, methods, inner types) from a Java class by name. "
         + "Automatically runs organize imports afterward. Returns a diff and any compilation errors. "
-        + "REQUIRES readJava to be called first on the target file.", type="object")
+        + "REQUIRES readJava to be called first on the target file.", type="object", idempotent=true)
     public String removeJava(
         @ToolParam(name="projectName", description="The name of the project. Optional if file path is unique or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="Path to the Java file (e.g., 'src/com/example/MyClass.java')", required=true) String filePath,
@@ -92,7 +92,7 @@ public class EclipseSourceMcpServer
     }
 
     @Tool(name="resetReadGate", description="Resets the readJava gate. If a filePath is provided, resets only that file. "
-        + "If no filePath is provided, resets all files. Use this to force re-reading a file before write/remove operations.", type="object")
+        + "If no filePath is provided, resets all files. Use this to force re-reading a file before write/remove operations.", type="object", destructive=false, idempotent=true)
     public String resetReadGate(
         @ToolParam(name="projectName", description="The name of the project. Optional.", required=false) String projectName,
         @ToolParam(name="filePath", description="Path to a specific file to reset, or omit to reset all files.", required=false) String filePath)

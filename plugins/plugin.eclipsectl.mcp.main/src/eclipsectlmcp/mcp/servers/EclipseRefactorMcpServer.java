@@ -28,7 +28,7 @@ public class EclipseRefactorMcpServer
         return javaRefactoringService.applyPreview(previewId);
     }
 
-    @Tool(name="refactorGetPreview", description="Read the saved full refactoring report in pages of at most 100000 characters. Follow the returned offsets in order to read the entire diff before refactorApplyPreview. Does not recalculate or change files.", type="object")
+    @Tool(name="refactorGetPreview", description="Read the saved full refactoring report in pages of at most 100000 characters. Follow the returned offsets in order to read the entire diff before refactorApplyPreview. Does not recalculate or change files.", type="object", readOnly=true)
     public String refactorGetPreview(
         @ToolParam(name="previewId", description="ID returned by a position-based refactoring with preview=true", required=true) String previewId,
         @ToolParam(name="offset", description="Zero-based report character offset (default: 0); use the next offset returned by the preceding page", required=false, type="integer") Integer offset)

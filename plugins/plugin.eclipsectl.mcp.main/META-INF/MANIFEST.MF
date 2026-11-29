@@ -3,7 +3,7 @@ Bundle-ManifestVersion: 2
 Bundle-Name: eclipsectl-mcp
 Bundle-SymbolicName: eclipsectlmcp.plugin.main;singleton:=true
 Bundle-Vendor: jrame
-Bundle-Version: 1.0.1.qualifier
+Bundle-Version: 1.0.3.qualifier
 Bundle-Activator: eclipsectlmcp.Activator
 Require-Bundle: org.eclipse.e4.ui.services,
  org.eclipse.core.runtime,
@@ -33,6 +33,7 @@ Require-Bundle: org.eclipse.e4.ui.services,
  org.osgi.service.event,
  org.apache.commons.text;bundle-version="1.13.0",
  org.eclipse.debug.core,
+ org.eclipse.debug.ui,
  org.eclipse.jdt.junit,
  org.eclipse.jdt.launching,
  org.eclipse.m2e.core,

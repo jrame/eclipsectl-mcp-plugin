@@ -28,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.BeforeEach;
 
+import eclipsectlmcp.Activator;
 import eclipsectlmcp.mcp.ToolExecution;
 
 /** Real JDT projects, builds and JUnit launch in Tycho's disposable Eclipse workbench. */
@@ -52,6 +53,51 @@ public class ProjectCreationServiceTest {
     private static void failure(ToolExecution.Result result, String message) {
         assertTrue(result.isError(), result.value().toString());
         assertTrue(result.value().toString().contains(message), result.value().toString());
+    }
+
+    @Test void junitToolReturnsTheLaunchIdForItsNativeFailureTrace() throws Exception {
+        String name = name();
+        IProject project = track(name);
+        Path path = temp.resolve(name);
+        success(create(path, name, null, "5"));
+        Files.writeString(path.resolve("test/FailingTest.java"), """
+                import org.junit.jupiter.api.Test;
+                import static org.junit.jupiter.api.Assertions.fail;
+                public class FailingTest {
+                    @Test void broken() { fail("expected trace marker"); }
+                }
+                """);
+        project.refreshLocal(IResource.DEPTH_INFINITE, null);
+        build(project);
+        var manager = DebugPlugin.getDefault().getLaunchManager();
+        try {
+            var service = Activator.getDefault().make(UnitTestService.class);
+            var result = ToolExecution.capture(() -> service.runClassTests(name, "FailingTest", 30));
+            success(result);
+            String output = result.value().toString();
+            String id = output.lines().findFirst().orElseThrow().replaceFirst("^Launch ID: ", "");
+            UUID.fromString(id);
+            assertTrue(output.contains("Failed: 1"), output);
+            String details = new JUnitSessionService().getTestSession(id, null);
+            assertTrue(details.contains("FailingTest#broken"), details);
+            assertTrue(details.contains("expected trace marker"), details);
+        } finally {
+            for (var launch : manager.getLaunches()) {
+                var config = launch.getLaunchConfiguration();
+                if (config != null && config.getName().startsWith("UnitTestService-")
+                        && name.equals(config.getAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, ""))) {
+                    // The runner reports the failure before its JVM releases the project directory on Windows.
+                    for (int i = 0; i < 50 && !launch.isTerminated(); i++) {
+                        Thread.sleep(100);
+                    }
+                    if (launch.canTerminate()) {
+                        launch.terminate();
+                    }
+                    manager.removeLaunch(launch);
+                    config.delete();
+                }
+            }
+        }
     }
     @BeforeEach void setup() throws Exception { temp = Files.createTempDirectory("eclipsectl-create-"); }
 

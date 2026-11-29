@@ -240,6 +240,7 @@ public class DebugContextService extends DebugServiceBase {
 								? launch.getLaunchConfiguration().getName()
 								: "Unknown";
 						String mode = launch.getLaunchMode();
+						String launchId = LaunchHistory.id(launch);
 
 						for (IProcess process : launchProcesses) {
 							String label = process.getLabel();
@@ -253,7 +254,7 @@ public class DebugContextService extends DebugServiceBase {
 								}
 							}
 
-							processes.add(new ProcessInfo(configName, mode, label, isTerminated, exitCode));
+							processes.add(new ProcessInfo(launchId, configName, mode, label, isTerminated, exitCode));
 						}
 					}
 				}
@@ -288,7 +289,7 @@ public class DebugContextService extends DebugServiceBase {
 						} else {
 							sb.append(" [running]");
 						}
-						sb.append("\n");
+						sb.append(" - Launch ID: ").append(p.launchId()).append("\n");
 					}
 					sb.append("\n");
 				}

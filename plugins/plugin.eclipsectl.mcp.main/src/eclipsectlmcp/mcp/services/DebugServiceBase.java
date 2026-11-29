@@ -37,7 +37,7 @@ public abstract class DebugServiceBase {
 	/**
 	 * Helper record to hold process information.
 	 */
-	protected record ProcessInfo(String configName, String mode, String label, boolean isTerminated, int exitCode) {}
+	protected record ProcessInfo(String launchId, String configName, String mode, String label, boolean isTerminated, int exitCode) {}
 
 	/**
 	 * Get the active debug target, optionally filtered by session name.

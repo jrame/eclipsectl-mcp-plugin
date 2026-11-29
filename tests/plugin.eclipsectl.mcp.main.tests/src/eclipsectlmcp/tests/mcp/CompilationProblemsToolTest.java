@@ -66,7 +66,8 @@ public class CompilationProblemsToolTest
         for (Object limit : List.of(2147483648L, new BigDecimal("10.5"), "invalid", true)) {
             var result = invoke(Map.of("maxResults", limit));
             assertTrue(result.isError());
-            assertTrue(text(result).contains("Argument 'maxResults' must be a 32-bit integer"), text(result));
+            assertTrue(text(result).startsWith(
+                    "Error: argument 'maxResults' for tool 'getCompilationErrors' must be a 32-bit integer, got "), text(result));
         }
     }
 }

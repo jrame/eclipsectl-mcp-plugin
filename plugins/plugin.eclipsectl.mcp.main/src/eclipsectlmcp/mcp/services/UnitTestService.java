@@ -1,12 +1,16 @@
 package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
+import eclipsectlmcp.tools.UISynchronizeCallable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.CountDownLatch;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
@@ -14,12 +18,12 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.debug.core.DebugPlugin;
+import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchConfigurationType;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.e4.core.di.annotations.Creatable;
-import org.eclipse.e4.ui.di.UISynchronize;
 import org.eclipse.jdt.core.IAnnotation;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
@@ -30,6 +34,7 @@ import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.internal.junit.model.TestRunSession;
 import org.eclipse.jdt.junit.JUnitCore;
 import org.eclipse.jdt.junit.TestRunListener;
 import org.eclipse.jdt.junit.model.ITestCaseElement;
@@ -46,7 +51,7 @@ public class UnitTestService {
     ILog logger;
     
     @Inject
-    UISynchronize sync;
+    UISynchronizeCallable uiSync;
     
     /**
      * Represents a test result with details about the test execution
@@ -122,7 +127,7 @@ public class UnitTestService {
             if (failedCount > 0 || errorCount > 0) {
                 sb.append("Failed Tests:\n");
                 testResults.stream()
-                    .filter(r -> "FAILED".equals(r.status) || "ERROR".equals(r.status))
+                    .filter(r -> Result.FAILURE.toString().equals(r.status) || Result.ERROR.toString().equals(r.status))
                     .forEach(r -> sb.append("  ").append(r.toString()).append("\n"));
                 sb.append("\n");
             }
@@ -408,29 +413,44 @@ public class UnitTestService {
     /**
      * Launches JUnit tests using Eclipse's JUnit infrastructure with optional method filtering.
      */
-    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment, 
+    @SuppressWarnings("restriction")
+    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
                                    IType testClass, int timeout, String methodName) {
-        final CountDownLatch latch = new CountDownLatch(1);
-        final TestRunResult[] testRunResults = new TestRunResult[1];
+        var results = new ConcurrentHashMap<ILaunch, CompletableFuture<TestRunResult>>();
         
         try {
+            ILaunchConfiguration configuration = createTestConfiguration(javaProject, packageFragment, testClass, methodName);
             // Register a test run listener to collect results
             TestRunListener listener = new TestRunListener() {
-                private TestRunResult currentRun = null;
+                private final ConcurrentHashMap<ITestRunSession, TestRunResult> activeRuns = new ConcurrentHashMap<>();
+
+                private ILaunch matchingLaunch(ITestRunSession session) {
+                    if (session instanceof TestRunSession junit && junit.getLaunch() != null
+                            && configuration.equals(junit.getLaunch().getLaunchConfiguration())) {
+                        return junit.getLaunch();
+                    }
+                    return null;
+                }
                 
                 @Override
                 public void sessionStarted(ITestRunSession session) {
-                    currentRun = new TestRunResult(session.getTestRunName());
+                    if (matchingLaunch(session) != null) {
+                        activeRuns.put(session, new TestRunResult(session.getTestRunName()));
+                    }
                 }
                 
                 @Override
                 public void sessionFinished(ITestRunSession session) {
-                    testRunResults[0] = currentRun;
-                    latch.countDown();
+                    ILaunch launch = matchingLaunch(session);
+                    if (launch != null) {
+                        results.computeIfAbsent(launch, ignored -> new CompletableFuture<>())
+                                .complete(activeRuns.remove(session));
+                    }
                 }
                 
                 @Override
                 public void testCaseFinished(ITestCaseElement testCaseElement) {
+                    TestRunResult currentRun = activeRuns.get(testCaseElement.getTestRunSession());
                     if (currentRun != null) {
                         String className = testCaseElement.getTestClassName();
                         String testName = testCaseElement.getTestMethodName();
@@ -447,64 +467,26 @@ public class UnitTestService {
             JUnitCore.addTestRunListener(listener);
             
             try {
-                // Create and configure the launch
-                ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-                ILaunchConfigurationType type = launchManager.getLaunchConfigurationType(
-                        "org.eclipse.jdt.junit.launchconfig");
-                
-                // Create a temporary launch configuration
-                ILaunchConfigurationWorkingCopy workingCopy = type.newInstance(null, 
-                        "UnitTestService-" + System.currentTimeMillis());
-                
-                // Set the project name
-                workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, 
-                        javaProject.getElementName());
-                
-                // Set the test target
-                if (testClass != null) {
-                    workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, 
-                            testClass.getFullyQualifiedName());
-                    
-                    if (methodName != null && !methodName.isEmpty()) {
-                        workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_METHOD", methodName);
-                    }
-                } else if (packageFragment != null) {
-                    workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, "");
-                    workingCopy.setAttribute("org.eclipse.jdt.junit.CONTAINER", 
-                            packageFragment.getPath().toString());
-                } else {
-                    workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, "");
-                    workingCopy.setAttribute("org.eclipse.jdt.junit.CONTAINER", 
-                            javaProject.getPath().toString());
+                ILaunch launch = uiSync.syncCall(() -> configuration.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor()));
+                if (launch == null) {
+                    return ToolExecution.error("Error: The JUnit launch did not start.");
+                }
+
+                String launchIdLine = LaunchHistory.idLine(launch);
+                TestRunResult testRunResult;
+                try {
+                    // A short test can finish before configuration.launch returns the ILaunch.
+                    testRunResult = results.computeIfAbsent(launch, ignored -> new CompletableFuture<>())
+                            .get(timeout, TimeUnit.SECONDS);
+                } catch (TimeoutException e) {
+                    return ToolExecution.error("Error: Test execution timed out after " + timeout + " seconds.\n" + launchIdLine);
                 }
                 
-                // Set JUnit 5 as the test runner
-                workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_KIND", "org.eclipse.jdt.junit.loader.junit5");
-                
-                // Create the actual configuration
-                ILaunchConfiguration configuration = workingCopy.doSave();
-                
-                // Launch the tests
-                sync.syncExec(() -> {
-                    try {
-                        configuration.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor());
-                    } catch (CoreException e) {
-                        logger.error("Error launching tests", e);
-                    }
-                });
-                
-                // Wait for completion
-                boolean completed = latch.await(timeout, TimeUnit.SECONDS);
-                
-                if (!completed) {
-                    return ToolExecution.error("Error: Test execution timed out after " + timeout + " seconds.");
+                if (testRunResult == null) {
+                    return ToolExecution.error("Error: No test results collected. The test run may have failed to start.\n" + launchIdLine);
                 }
                 
-                if (testRunResults[0] == null) {
-                    return ToolExecution.error("Error: No test results collected. The test run may have failed to start.");
-                }
-                
-                return testRunResults[0].toString();
+                return launchIdLine + testRunResult;
                 
             } finally {
                 JUnitCore.removeTestRunListener(listener);
@@ -514,6 +496,26 @@ public class UnitTestService {
             logger.error("Error running tests", e);
             return ToolExecution.error("Error running tests: " + e.getMessage());
         }
+    }
+
+    private ILaunchConfiguration createTestConfiguration(IJavaProject javaProject, IPackageFragment packageFragment,
+            IType testClass, String methodName) throws CoreException {
+        ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
+        ILaunchConfigurationType type = launchManager.getLaunchConfigurationType("org.eclipse.jdt.junit.launchconfig");
+        ILaunchConfigurationWorkingCopy workingCopy = type.newInstance(null, "UnitTestService-" + UUID.randomUUID());
+        workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, javaProject.getElementName());
+        if (testClass != null) {
+            workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, testClass.getFullyQualifiedName());
+            if (methodName != null && !methodName.isEmpty()) {
+                workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_METHOD", methodName);
+            }
+        } else {
+            workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, "");
+            workingCopy.setAttribute("org.eclipse.jdt.junit.CONTAINER",
+                    (packageFragment == null ? javaProject.getPath() : packageFragment.getPath()).toString());
+        }
+        workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_KIND", "org.eclipse.jdt.junit.loader.junit5");
+        return workingCopy.doSave();
     }
     
     /**

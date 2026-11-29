@@ -1,9 +1,26 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <classpath>
+  <classpathentry exported="true" kind="lib" path="mcp/mcp-core-0.17.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/mcp-json-0.17.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/mcp-json-jackson2-0.17.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/reactor-core-3.7.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/reactive-streams-1.0.4.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/json-schema-validator-2.0.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/itu-1.14.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/jakarta.servlet-api-6.1.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-annotations-2.19.2.jar"/>
+  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-core-2.19.2.jar"/>
+  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-databind-2.19.2.jar"/>
+  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-dataformat-yaml-2.19.2.jar"/>
+  <classpathentry exported="true" kind="lib" path="mcp/snakeyaml-2.4.jar"/>
+  <classpathentry exported="true" kind="lib" path="tomcat/tomcat-embed-core-10.1.30.jar"/>
+  <classpathentry exported="true" kind="lib" path="tomcat/tomcat-annotations-api-10.1.30.jar"/>
   <classpathentry exported="true" kind="lib" path="tika/tika-core-2.9.1.jar"/>
   <classpathentry exported="true" kind="lib" path="tika/tika-parser-text-module-2.9.1.jar"/>
-  <classpathentry exported="true" kind="lib" path="commons/commons-text-1.10.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="flexmark/annotations-24.0.1.jar"/>
+  <classpathentry exported="true" kind="lib" path="tika/juniversalchardet-2.4.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="commons/commons-codec-1.16.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="commons/commons-csv-1.10.0.jar"/>
+  <classpathentry exported="true" kind="lib" path="flexmark/flexmark-html2md-converter-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-ext-emoji-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-ext-gfm-strikethrough-0.64.8.jar"/>
@@ -11,7 +28,6 @@
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-ext-superscript-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-ext-tables-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-ext-wikilink-0.64.8.jar"/>
-  <classpathentry exported="true" kind="lib" path="flexmark/flexmark-html2md-converter-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-jira-converter-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-util-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-util-ast-0.64.8.jar"/>
@@ -25,27 +41,9 @@
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-util-options-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-util-sequence-0.64.8.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/flexmark-util-visitor-0.64.8.jar"/>
+  <classpathentry exported="true" kind="lib" path="flexmark/annotations-24.0.1.jar"/>
   <classpathentry exported="true" kind="lib" path="flexmark/jsoup-1.15.4.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/byte-buddy-1.14.9.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/reactive-streams-1.0.4.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/reactor-core-3.7.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/mcp-core-0.17.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/jakarta.servlet-api-6.1.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/mcp-json-0.17.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/mcp-json-jackson2-0.17.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-annotations-2.19.2.jar"/>
-  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-core-2.19.2.jar"/>
-  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-databind-2.19.2.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/json-schema-validator-2.0.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="tomcat/tomcat-annotations-api-10.1.30.jar"/>
-  <classpathentry exported="true" kind="lib" path="tomcat/tomcat-embed-core-10.1.30.jar"/>
   <classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-21"/>
   <classpathentry kind="con" path="org.eclipse.pde.core.requiredPlugins"/>
   <classpathentry kind="output" path="bin"/>
-  <classpathentry exported="true" kind="lib" path="mcp/itu-1.14.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="fasterxml/jackson-dataformat-yaml-2.19.2.jar"/>
-  <classpathentry exported="true" kind="lib" path="mcp/snakeyaml-2.4.jar"/>
-  <classpathentry exported="true" kind="lib" path="tika/juniversalchardet-2.4.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="commons/commons-codec-1.16.0.jar"/>
-  <classpathentry exported="true" kind="lib" path="commons/commons-csv-1.10.0.jar"/>
 </classpath>

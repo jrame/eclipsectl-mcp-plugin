@@ -24,7 +24,7 @@ public class EclipseCodeGenerationMcpServer {
 
     @Tool(name="generateGettersSetters",
          description="Generate getter and/or setter methods for fields in a Java class. This is one of the most frequent boilerplate code generation operations. The tool will automatically detect field types, generate appropriate method signatures, and avoid creating duplicate methods.",
-         type="object")
+         type="object", destructive=false, idempotent=true)
     public String generateGettersSetters(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/User.java') or absolute path starting with /projectName/", required=true) String filePath,
@@ -50,7 +50,7 @@ public class EclipseCodeGenerationMcpServer {
 
     @Tool(name="generateToStringEqualsHashCode",
          description="Generate toString(), equals(), and/or hashCode() methods for a Java class based on its fields. These are standard methods used for object representation, equality comparison, and hash-based collections. The tool will generate methods following Java best practices and avoid creating duplicates.",
-         type="object")
+         type="object", destructive=false, idempotent=true)
     public String generateToStringEqualsHashCode(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/User.java') or absolute path starting with /projectName/", required=true) String filePath,
@@ -76,7 +76,7 @@ public class EclipseCodeGenerationMcpServer {
 
     @Tool(name="implementOverrideMethods",
          description="Implement or override methods from superclass or interfaces. This tool finds unimplemented abstract methods and generates skeleton implementations with appropriate @Override annotations and TODO comments. Useful when implementing interfaces or extending abstract classes.",
-         type="object")
+         type="object", destructive=false, idempotent=true)
     public String implementOverrideMethods(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyService.java') or absolute path starting with /projectName/", required=true) String filePath,

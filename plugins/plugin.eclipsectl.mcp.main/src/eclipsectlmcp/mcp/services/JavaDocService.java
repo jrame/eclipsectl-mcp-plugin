@@ -7,9 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 
-import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
@@ -26,8 +24,6 @@ import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jface.text.Document;
-import org.eclipse.ui.editors.text.TextFileDocumentProvider;
 
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
 
@@ -41,6 +37,9 @@ public class JavaDocService {
     
     @Inject
     private ILog logger;
+
+    @Inject
+    private JavaSourceService sourceService;
     
     /**
      * Retrieves the attached JavaDoc documentation for a given class within the available Java projects.
@@ -63,23 +62,14 @@ public class JavaDocService {
     }
     
     /**
-     * Retrieves the source code attached to the specified class within the available Java projects.
-     * It searches all projects for the source code and if found, returns the source content. If no source code
-     * is found or an exception occurs, it returns a message indicating that the source is not available for the specified class.
+     * Lists declared members or retrieves workspace or attached source for a class or method,
+     * falling back to Enhanced Class Decompiler for binary classes without source.
      *
-     * @param fullyQualifiedClassName The fully qualified name of the class for which to find the source code.
-     * @return The source code string if available; otherwise, a message indicating it is not available.
+     * @param fullyQualifiedClassName The fully qualified class name, optionally followed by a member selector.
+     * @return The requested source or member listing, or an error message.
      */
     public String getSource(String fullyQualifiedClassName) {
-        if (fullyQualifiedClassName == null || fullyQualifiedClassName.isEmpty()) {
-            return ToolExecution.error("Error: Fully qualified class name cannot be null or empty.");
-        }
-        return getAvailableJavaProjects().stream()
-                .map(project -> getAttachedSource(fullyQualifiedClassName, project))
-                .filter(Objects::nonNull)
-                .filter(Predicate.not(String::isBlank))
-                .findAny()
-                .orElse("Source is not available for " + fullyQualifiedClassName);
+        return sourceService.getSource(fullyQualifiedClassName, this::getAvailableJavaProjects);
     }
     
     /**
@@ -212,52 +202,6 @@ public class JavaDocService {
         }
         sb.append(")");
         return sb.toString();
-    }
-    
-    /**
-     * Extracts the source code for a specified class from the given Java project's associated resources.
-     * If the class is found, the source code is retrieved from the corresponding file. If not found,
-     * or if any errors occur during retrieval, a message is returned indicating the source is unavailable.
-     *
-     * @param fullyQualifiedClassName The fully qualified name of the class whose source code is to be retrieved.
-     * @param javaProject The Java project to which the class belongs.
-     * @return The source code of the class, or a message indicating that the source is not available.
-     */
-    private String getAttachedSource(String fullyQualifiedClassName, IJavaProject javaProject) {
-        try {
-            // Find the type for the fully qualified class name
-            IType type = javaProject.findType(fullyQualifiedClassName);
-            if (type == null) 
-            {
-                return null;      
-            }
-            // Get the attached Javadoc
-            IResource resource = type.getCorrespondingResource();
-            if (resource == null) {
-                resource = type.getResource();
-            }
-            if (resource == null) {
-                resource = type.getUnderlyingResource();
-            }
-            // Check if the resource is a file
-            if (resource instanceof IFile) 
-            {
-                IFile file = (IFile) resource;
-                TextFileDocumentProvider provider = new TextFileDocumentProvider();
-                provider.connect(file);
-                Document document = (Document) provider.getDocument(file);
-                String content = document.get();
-                provider.disconnect(file);
-
-                return content;
-            }
-        } 
-        catch (Exception e) 
-        {
-            logger.error(e.getMessage(), e);
-            return null;
-        }
-        return null;
     }
     
 }

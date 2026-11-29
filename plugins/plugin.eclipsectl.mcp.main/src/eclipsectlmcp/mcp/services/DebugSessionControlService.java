@@ -37,21 +37,22 @@ public class DebugSessionControlService extends DebugServiceBase {
 			}
 			// TestNG connects its result receiver via async UI work after launching.
 			// Waiting on that thread prevents the test run from completing.
+			String launchIdLine = LaunchHistory.idLine(launch);
 			String logPath = launchLogService.startLogging(launch, configName, "debug");
 			if (waitForCompletion) {
 				LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
 				if (result != null) {
 					return "Launch '" + configName + "' completed (debug mode).\n" +
-							"Log: " + logPath + "\n" +
+							launchIdLine + "Log: " + logPath + "\n" +
 							"Exit code: " + result.getExitCode() + "\n" +
 							"Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
 				}
 				return "Launch '" + configName + "' timed out after 120s (debug mode).\n" +
-						"Log: " + logPath + "\n" +
+						launchIdLine + "Log: " + logPath + "\n" +
 						"Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
 			}
 			return "Launch '" + configName + "' started (debug mode).\n" +
-					"Log: " + logPath + "\n" +
+					launchIdLine + "Log: " + logPath + "\n" +
 					"Status: RUNNING\n" +
 					"Use getDebugStatus to check session status." + LaunchTestSummary.describe(launch);
 		} catch (Exception e) {

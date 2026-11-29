@@ -8,6 +8,7 @@ import org.eclipse.jface.preference.IPreferenceStore;
 
 import eclipsectlmcp.Activator;
 import eclipsectlmcp.mcp.McpServerRepository;
+import eclipsectlmcp.mcp.ToolTimeoutPolicy;
 import eclipsectlmcp.preferences.mcp.McpServerDescriptorUtilities;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -49,6 +50,7 @@ public class PreferenceInitializer extends AbstractPreferenceInitializer
         store.setDefault(PreferenceConstants.ECLIPSECTL_MCP_HTTP_HOSTNAME, "localhost");
         store.setDefault(PreferenceConstants.ECLIPSECTL_MCP_HTTP_PORT, 8124);
         store.setDefault(PreferenceConstants.ECLIPSECTL_MCP_HTTP_ENABLED, false);
+        store.setDefault(PreferenceConstants.ECLIPSECTL_MCP_TOOL_TIMEOUT_SECONDS, ToolTimeoutPolicy.DEFAULT_TIMEOUT_SECONDS);
 
         // Generate auth token only if it doesn't exist
         String existingToken = store.getString(PreferenceConstants.ECLIPSECTL_MCP_HTTP_AUTH_TOKEN);

@@ -4,6 +4,7 @@ import eclipsectlmcp.mcp.ToolExecution;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
@@ -133,27 +134,30 @@ public class EclipseRunService {
             }
 
             // Start file logging
+            String launchIdLine = LaunchHistory.idLine(launch);
             String logPath = launchLogService.startLogging(launch, configurationName, "run");
 
             if (waitForCompletion) {
                 LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
                 if (result != null) {
                     return "Launch '" + configurationName + "' completed (run mode).\n" +
-                           "Log: " + logPath + "\n" +
+                           launchIdLine + "Log: " + logPath + "\n" +
                            "Exit code: " + result.getExitCode() + "\n" +
                            "Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
                 } else {
                     return "Launch '" + configurationName + "' timed out after 120s (run mode).\n" +
-                           "Log: " + logPath + "\n" +
+                           launchIdLine + "Log: " + logPath + "\n" +
                            "Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
                 }
             } else {
                 return "Launch '" + configurationName + "' started (run mode).\n" +
-                       "Log: " + logPath + "\n" +
+                       launchIdLine + "Log: " + logPath + "\n" +
                        "Status: RUNNING\n" +
                        "Use getLaunchStatus to check completion." + LaunchTestSummary.describe(launch);
             }
 
+        } catch (IllegalArgumentException e) {
+            return ToolExecution.error(e.getMessage());
         } catch (Exception e) {
             logger.error("Error executing launch configuration: " + configurationName, e);
             return ToolExecution.error("Error executing launch configuration '" + configurationName + "': " + e.getMessage());
@@ -161,11 +165,17 @@ public class EclipseRunService {
     }
 
     /**
-     * Finds a launch configuration by name (case-insensitive, then partial match).
+     * Finds a launch configuration by exact name, then case-insensitive or partial name.
+     * Ambiguous fallback matches are rejected before launching anything.
      */
     private ILaunchConfiguration findLaunchConfiguration(String configurationName) throws CoreException {
         ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
         ILaunchConfiguration[] configurations = launchManager.getLaunchConfigurations();
+        return findLaunchConfiguration(configurationName, configurations);
+    }
+
+    static ILaunchConfiguration findLaunchConfiguration(String configurationName,
+            ILaunchConfiguration[] configurations) {
 
         // First try exact match
         for (ILaunchConfiguration config : configurations) {
@@ -175,19 +185,32 @@ public class EclipseRunService {
         }
 
         // Then try case-insensitive match
+        List<ILaunchConfiguration> matches = new ArrayList<>();
         for (ILaunchConfiguration config : configurations) {
             if (config.getName().equalsIgnoreCase(configurationName)) {
-                return config;
+                matches.add(config);
             }
         }
 
         // Finally try partial match (contains)
-        for (ILaunchConfiguration config : configurations) {
-            if (config.getName().toLowerCase().contains(configurationName.toLowerCase())) {
-                return config;
+        if (matches.isEmpty()) {
+            String partialName = configurationName.toLowerCase(Locale.ROOT);
+            for (ILaunchConfiguration config : configurations) {
+                if (config.getName().toLowerCase(Locale.ROOT).contains(partialName)) {
+                    matches.add(config);
+                }
             }
         }
 
-        return null;
+        if (matches.size() > 1) {
+            StringBuilder message = new StringBuilder("Error: Multiple launch configurations match '")
+                    .append(configurationName).append("' (").append(matches.size()).append("):\n\n");
+            matches.stream().map(ILaunchConfiguration::getName).sorted()
+                    .forEach(name -> message.append("  ").append(name).append("\n"));
+            message.append("\nUse an exact configuration name to run it.");
+            throw new IllegalArgumentException(message.toString());
+        }
+
+        return matches.isEmpty() ? null : matches.get(0);
     }
 }

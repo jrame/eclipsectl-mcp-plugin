@@ -35,13 +35,13 @@ public class EclipseMcpServer
     @Inject
     private EditorService editorService;
     
-	@Tool(name="open_type", description="Use open type search of Eclipse", type="object")
+	@Tool(name="open_type", description="Use open type search of Eclipse", type="object", readOnly=true)
 	public String openType(@ToolParam(name="name", description="Type name prefix or pattern (*, ?, or camel case)", required=true) String typeName)
 	{
 	    return EclipseSearchService.openType(typeName);
 	}
 	
-	@Tool(name="call_hierarchy", description="Use call hierarchy search of Eclipse, return callers and callees", type="object")
+	@Tool(name="call_hierarchy", description="Use call hierarchy search of Eclipse, return callers and callees", type="object", readOnly=true)
     public String callHierarchy(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the class containing the method", required=true) String fullyQualifiedClassName,
             @ToolParam(name="methodName", description="The name of the method to analyze", required=true) String methodName,
@@ -50,7 +50,7 @@ public class EclipseMcpServer
         return EclipseSearchService.callHierarchy( fullyQualifiedClassName, methodName, methodSignature);
     }
 
-	@Tool(name="findReferences", description="Find all references (usages) of a Java element across the workspace. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with line numbers and code context.", type="object")
+	@Tool(name="findReferences", description="Find all references (usages) of a Java element across the workspace. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with line numbers and code context.", type="object", readOnly=true)
     public String findReferences(
             @ToolParam(name="elementType", description="The type of element to search for: 'type' (class/interface), 'method', 'field', 'package', 'constructor'", required=true) String elementType,
             @ToolParam(name="elementName", description="The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or qualified name (e.g., 'com.example.User.getName')", required=true) String elementName,
@@ -67,7 +67,7 @@ public class EclipseMcpServer
         );
     }
 	
-	@Tool(name="run", description="Run an Eclipse launch configuration. Async by default with file logging.", type="object")
+	@Tool(name="run", description="Run an Eclipse launch configuration. Async by default with file logging.", type="object", destructive=false, openWorld=true)
     public String run(
             @ToolParam(name="configuration", description="Configuration name, if empty will return all configuration names", required=false) String configuration,
             @ToolParam(name="waitForCompletion", description="If true, waits for the process to terminate (max 120s). Default: false", required=false, type="boolean") Boolean waitForCompletion)
@@ -75,7 +75,7 @@ public class EclipseMcpServer
         return eclipseRunService.run(configuration, waitForCompletion != null && waitForCompletion);
     }
 	
-	@Tool(name="problems", description="get problems panel of Eclipse, error compilation", type="object")
+	@Tool(name="problems", description="get problems panel of Eclipse, error compilation", type="object", readOnly=true)
     public String problems(
     		@ToolParam(name="severity", description="Filter by severity level: 'error' (default), 'warning', or 'all'", required=false) String severity,
             @ToolParam(name="maxResults", description="Maximum number of problems to return (default: 10)", required=false) String maxResults,
@@ -85,7 +85,7 @@ public class EclipseMcpServer
                 skipUnknownLocation != null && skipUnknownLocation);
     }
 
-	@Tool(name="getQuickFixes", description="Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Use this after identifying problems with the 'problems' tool.", type="object")
+	@Tool(name="getQuickFixes", description="Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Use this after identifying problems with the 'problems' tool.", type="object", readOnly=true)
     public String getQuickFixes(
     		@ToolParam(name="projectName", description="The name of the project containing the file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
             @ToolParam(name="filePath", description="The path to the file relative to the project root (e.g., 'src/com/example/Main.java') or absolute path starting with /projectName/", required=true) String filePath,
@@ -106,14 +106,14 @@ public class EclipseMcpServer
         return quickFixService.applyQuickFix(projectName, filePath, lineNumber, fixIndex);
     }
 	
-	@Tool(name="getTypeHierarchy", description="Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface", type="object")
+	@Tool(name="getTypeHierarchy", description="Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface", type="object", readOnly=true)
     public String getTypeHierarchy(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the class or interface (e.g., 'com.example.MyClass')", required=true) String fullyQualifiedClassName)
     {
         return EclipseSearchService.getTypeHierarchy(fullyQualifiedClassName);
     }
 
-	@Tool(name="getImplementations", description="Find all implementations of an interface or abstract class/method", type="object")
+	@Tool(name="getImplementations", description="Find all implementations of an interface or abstract class/method", type="object", readOnly=true)
     public String getImplementations(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the interface or abstract class", required=true) String fullyQualifiedClassName,
             @ToolParam(name="methodName", description="Optional method name to find concrete implementations of a specific method", required=false) String methodName)
@@ -121,7 +121,7 @@ public class EclipseMcpServer
         return EclipseSearchService.getImplementations(fullyQualifiedClassName, methodName);
     }
 
-	@Tool(name="getMarkers", description="Get all markers (errors, warnings, infos, tasks) for a specific file", type="object")
+	@Tool(name="getMarkers", description="Get all markers (errors, warnings, infos, tasks) for a specific file", type="object", readOnly=true)
     public String getMarkers(
             @ToolParam(name="projectName", description="The name of the project containing the file. Optional if file path is unique.", required=false) String projectName,
             @ToolParam(name="filePath", description="The path to the file relative to the project root", required=true) String filePath)
@@ -129,7 +129,7 @@ public class EclipseMcpServer
         return eclipseProblemService.getMarkers(projectName, filePath);
     }
 
-	@Tool(name="refresh", description="refresh eclipse files or directories", type="object")
+	@Tool(name="refresh", description="refresh eclipse files or directories", type="object", destructive=false, idempotent=true)
     public String refresh(
     		@ToolParam(name="path", description="list of path of file or directory separated by comma", required=true) String path)
     {
@@ -143,7 +143,7 @@ public class EclipseMcpServer
         return codeEditingService.refreshAndSave(paths);
     }
 
-	@Tool(name="openFile", description="Open a file in the Eclipse editor, optionally navigating to a specific line.", type="object")
+	@Tool(name="openFile", description="Open a file in the Eclipse editor, optionally navigating to a specific line.", type="object", destructive=false, idempotent=true)
     public String openFile(
     		@ToolParam(name="filePath", description="File path relative to project root (e.g., 'src/Main.java') or absolute path starting with /ProjectName/", required=true) String filePath,
         @ToolParam(name="lineNumber", description="Line number to navigate to (1-based). Optional.", required=false, type="integer") Integer lineNumber,

@@ -12,6 +12,8 @@ Eclipse code coverage tools using EclEmma for test coverage analysis
 
 Get detailed coverage information for a specific class, including line-by-line coverage and branch coverage. Returns annotated source with covered/uncovered lines.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -22,6 +24,8 @@ Input schema type: object.
 
 Get overall coverage report for the last coverage session. Shows which code has been executed during tests.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 No parameters.
@@ -29,6 +33,8 @@ No parameters.
 ## runCoverage
 
 Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed.
+
+Hints: non-destructive, open-world.
 
 Input schema type: object.
 

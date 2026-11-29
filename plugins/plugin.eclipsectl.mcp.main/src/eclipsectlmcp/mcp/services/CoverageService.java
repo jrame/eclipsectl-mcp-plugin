@@ -69,12 +69,13 @@ public class CoverageService {
 
 				// TestNG connects its result receiver through queued UI work after launch.
 				// Keep logging and the completion wait outside the UI thread so it can connect.
+				String launchIdLine = LaunchHistory.idLine(launch);
 				String logPath = launchLogService.startLogging(launch, configName, "coverage");
 				if (waitForCompletion) {
 					LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
 					if (result != null) {
 						String summary = "Launch '" + configName + "' completed (coverage mode).\n" +
-								"Log: " + logPath + "\n" +
+								launchIdLine + "Log: " + logPath + "\n" +
 								"Exit code: " + result.getExitCode() + "\n" +
 								"Duration: " + result.getDurationFormatted() + "\n" +
 								"Use getCoverageReport or getClassCoverage to view results.";
@@ -86,11 +87,11 @@ public class CoverageService {
 						}
 					}
 					return "Launch '" + configName + "' timed out after 120s (coverage mode).\n" +
-							"Log: " + logPath + "\n" +
+							launchIdLine + "Log: " + logPath + "\n" +
 							"Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
 				}
 				return "Launch '" + configName + "' started (coverage mode).\n" +
-						"Log: " + logPath + "\n" +
+						launchIdLine + "Log: " + logPath + "\n" +
 						"Status: RUNNING\n" +
 						"Use getCoverageReport or getClassCoverage after completion to view results." + LaunchTestSummary.describe(launch);
 			}

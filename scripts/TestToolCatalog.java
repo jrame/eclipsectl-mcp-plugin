@@ -10,8 +10,15 @@ public class TestToolCatalog {
                 @Tool(name="test", description="First | line\\n" + "quoted \\\"value\\\"")
                 public String test(@ToolParam(description="required") String key,
                     @ToolParam(name="optional", description="optional", required=false, type="integer") Integer count) { return ""; }
+                @Tool(name="lookup", title="Look up", description="Read-only", readOnly=true, destructive=true, openWorld=true)
+                public String lookup(@ToolParam(name="patterns", description="patterns", required=false, type="string|array") Object patterns,
+                    @ToolParam(name="names", description="names", required=false, type="array") List<String> names) { return ""; }
             }
             """;
+
+    static final String TOOL = "@interface Tool { String name() default \"\"; String description(); String type() default \"object\";"
+            + " String title() default \"\"; boolean readOnly() default false; boolean destructive() default true;"
+            + " boolean idempotent() default false; boolean openWorld() default false; }";
 
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("mcp-catalog-test-");
@@ -20,7 +27,7 @@ public class TestToolCatalog {
             run(root, false, true, null);
             String index = Files.readString(root.resolve("docs/mcp-tools.md"));
             String page = Files.readString(root.resolve("docs/mcp-tools/fixture.md"));
-            require(index.contains("1 tools across 1 builtin servers"), "registry must exclude unregistered classes");
+            require(index.contains("2 tools across 1 builtin servers"), "registry must exclude unregistered classes");
             require(page.contains("Version: 9.0") && page.contains("Input schema type: object"), "annotation defaults");
             require(page.contains("Multiline<br>server<br>"), "Java text block annotation");
             require(page.contains("First &#124; line<br>quoted \"value\""), "concatenation and escaped strings");
@@ -28,6 +35,27 @@ public class TestToolCatalog {
             require(page.contains("| optional | integer | Integer | No | optional |"), "explicit optional parameter");
             String contract = Files.readString(root.resolve("docs/mcp-tool-contract.json"));
             require(contract.contains("\"javaType\":\"Integer\"") && contract.contains("\"type\":\"integer\""), "export Java-backed contract");
+            require(page.contains("Hints: destructive.") && !page.contains("Title: test"), "cautious default hints, no default title");
+            require(page.contains("Title: Look up.") && page.contains("Hints: read-only, idempotent, open-world."), "read-only hints override destructive");
+            require(page.contains("| patterns | string or array of string | Object | No | patterns |"), "union schema type");
+            require(page.contains("| names | array of string | List&lt;String&gt; | No | names |"), "array items");
+            require(contract.contains("\"tool\":\"test\",\"hints\":{\"readOnly\":false,\"destructive\":true,\"idempotent\":false,\"openWorld\":false}"), "default contract hints");
+            require(contract.contains("\"tool\":\"lookup\",\"hints\":{\"readOnly\":true,\"destructive\":false,\"idempotent\":true,\"openWorld\":true}"), "read-only contract hints");
+            require(contract.contains("{\"name\":\"patterns\",\"type\":\"string|array\",\"items\":\"string\",\"javaType\":\"Object\""), "union contract");
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\") Object", "type=\"string|array\") String"));
+            run(root, true, false, "Schema/Java type mismatch");
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\"", "type=\"string|number\""));
+            run(root, true, false, "Unsupported schema type");
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\"", "type=\"string|string\""));
+            run(root, true, false, "Unsupported schema type");
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\"", "type=\"string|array\", items=\"integer\""));
+            run(root, true, false, "Unsupported array items type");
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace("readOnly=true", "readOnly=\"yes\""));
+            run(root, true, false, "Wrong value type for @Tool.readOnly");
+            write(root, SOURCE + "annotations/Tool.java", TOOL.replace(" boolean openWorld() default false;", ""));
+            write(root, SOURCE + "servers/Fixture.java", SERVER.replace(", openWorld=true", ""));
+            run(root, true, false, "@Tool must declare openWorld");
+            write(root, SOURCE + "annotations/Tool.java", TOOL);
             write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"integer\"", "type=\"string\""));
             run(root, true, false, "Schema/Java type mismatch");
             write(root, SOURCE + "servers/Fixture.java", SERVER.replace("Integer count", "Boolean count"));
@@ -69,7 +97,7 @@ public class TestToolCatalog {
             write(root, SOURCE + "servers/Fixture.java", SERVER);
             write(root, SOURCE + "McpServerBuiltins.java", "class McpServerBuiltins { static Class<?>[] BUILT_IN_MCP_SERVERS = { Fixture.class, Fixture.class }; }");
             run(root, true, false, "Duplicate builtin");
-            System.out.println("Tool catalogue fixtures passed (defaults, escaping, required/optional, deterministic generation, stale/read-only check, duplicates, invalid annotations).");
+            System.out.println("Tool catalogue fixtures passed (defaults, escaping, required/optional, hints, union types, deterministic generation, stale/read-only check, duplicates, invalid annotations).");
         } finally {
             // The only removed files are under the fresh temporary fixture directory.
             try (var paths = Files.walk(root)) {
@@ -81,8 +109,8 @@ public class TestToolCatalog {
     static void fixture(Path root) throws Exception {
         write(root, "README.md", "Before\n<!-- BEGIN GENERATED MCP COUNT -->\nold\n<!-- END GENERATED MCP COUNT -->\nMiddle\n<!-- BEGIN GENERATED MCP SERVERS -->\nold\n<!-- END GENERATED MCP SERVERS -->\nAfter\n");
         write(root, SOURCE + "annotations/McpServer.java", "@interface McpServer { String name(); String version() default \"9.0\"; String description() default \"\"\"\nMultiline\nserver\n\"\"\"; }");
-        write(root, SOURCE + "annotations/Tool.java", "@interface Tool { String name() default \"\"; String description(); String type() default \"object\"; }");
-        write(root, SOURCE + "annotations/ToolParam.java", "@interface ToolParam { String name() default \"\"; String description(); boolean required() default true; String type() default \"string\"; }");
+        write(root, SOURCE + "annotations/Tool.java", TOOL);
+        write(root, SOURCE + "annotations/ToolParam.java", "@interface ToolParam { String name() default \"\"; String description(); boolean required() default true; String type() default \"string\"; String items() default \"string\"; }");
         write(root, SOURCE + "McpServerBuiltins.java", "class McpServerBuiltins { static Class<?>[] BUILT_IN_MCP_SERVERS = { Fixture.class }; }");
         write(root, SOURCE + "servers/Fixture.java", SERVER);
         write(root, SOURCE + "servers/Forgotten.java", "@McpServer(name=\"forgotten\") class Forgotten {}");

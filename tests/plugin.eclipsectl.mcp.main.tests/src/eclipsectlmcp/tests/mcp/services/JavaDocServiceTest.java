@@ -192,6 +192,23 @@ public class JavaDocServiceTest {
                 "Should indicate source not available. Got: " + result);
     }
 
+    @Test
+    public void readsOneWorkspaceMethodAndListsItsSelector() {
+        String target = "com.example.DocumentedClass";
+        String source = service.getSource(target + "::doSomething/java.lang.String");
+        assertTrue(source.contains("public String doSomething(String value)"), source);
+        assertTrue(source.contains("This method does something useful."), source);
+        assertFalse(source.contains("public class DocumentedClass"), source);
+
+        String members = service.getSource(target + "::");
+        assertTrue(members.contains("String name"), members);
+        assertTrue(members.contains("[::doSomething/java.lang.String]"), members);
+        assertTrue(members.contains("[::date/java.util.Date]"), members);
+        assertTrue(members.contains("[::date/java.sql.Date]"), members);
+        assertTrue(service.getSource(target + "::date/java.util.Date").contains("return 1;"));
+        assertTrue(service.getSource(target + "::date/java.sql.Date").contains("return 2;"));
+    }
+
     // ===== Helper methods =====
 
     private void createTestClasses() throws CoreException {
@@ -208,6 +225,7 @@ public class JavaDocServiceTest {
         // Class with full javadoc
         String documentedSource =
                 "package com.example;\n\n" +
+                "import java.util.Date;\n\n" +
                 "/**\n" +
                 " * This is the class-level javadoc for DocumentedClass.\n" +
                 " * It provides functionality for testing.\n" +
@@ -224,6 +242,8 @@ public class JavaDocServiceTest {
                 "    public String doSomething(String value) {\n" +
                 "        return value;\n" +
                 "    }\n" +
+                "    public int date(Date date) { return 1; }\n" +
+                "    public int date(java.sql.Date date) { return 2; }\n" +
                 "}\n";
 
         createFile("src/com/example/DocumentedClass.java", documentedSource);

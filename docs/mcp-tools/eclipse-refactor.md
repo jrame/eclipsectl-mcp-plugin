@@ -10,6 +10,8 @@ Version: 1.0.0. Tools: 16.
 
 Moves a file or folder to a different location within the project. For Java files, prefer using refactorMoveJavaType instead to ensure all references are updated.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -22,6 +24,8 @@ Input schema type: object.
 
 Apply exactly the frozen position-based Java refactoring identified by a previewId. Refuses changed or unsaved affected sources before writing any files. Tokens expire after 15 minutes and are consumed on an apply attempt; read all report pages first. Preserves Eclipse refactoring undo.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -31,6 +35,8 @@ Input schema type: object.
 ## refactorChangeSignature
 
 Change a Java method signature and update its callers.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -49,6 +55,8 @@ Input schema type: object.
 
 Extract a Java expression into a static final constant.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -66,6 +74,8 @@ Input schema type: object.
 
 Extract selected code lines into a new method. This is the most commonly used refactoring operation. The refactoring will analyze the code block, determine parameters and return values automatically, create a new method, and replace the original code with a method call.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -80,6 +90,8 @@ Input schema type: object.
 ## refactorExtractVariable
 
 Extract a Java expression into a local variable.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -98,6 +110,8 @@ Input schema type: object.
 
 Read the saved full refactoring report in pages of at most 100000 characters. Follow the returned offsets in order to read the entire diff before refactorApplyPreview. Does not recalculate or change files.
 
+Hints: read-only, idempotent.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -108,6 +122,8 @@ Input schema type: object.
 ## refactorInlineMethod
 
 Inline a Java method declaration or invocation.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -124,6 +140,8 @@ Input schema type: object.
 
 Inline a local Java variable using its initializer.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -137,6 +155,8 @@ Input schema type: object.
 
 Moves a Java class/interface/enum to a different package using Eclipse's refactoring mechanism. This updates the package declaration and ALL references throughout the workspace. The target package will be created if it doesn't exist.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -148,6 +168,8 @@ Input schema type: object.
 ## refactorRenameField
 
 Rename a Java field and update its references.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -163,6 +185,8 @@ Input schema type: object.
 
 Renames a Java class/interface/enum using Eclipse's refactoring mechanism. This updates the type name, file name, and ALL references throughout the workspace. Use this instead of renameFile for Java files to ensure all references are updated correctly.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -174,6 +198,8 @@ Input schema type: object.
 ## refactorRenameMethod
 
 Rename a Java method and update its references.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -189,6 +215,8 @@ Input schema type: object.
 
 Renames a Java package using Eclipse's refactoring mechanism. This renames the package directory, updates all package declarations in contained files, and updates ALL references throughout the workspace.
 
+Hints: destructive.
+
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
@@ -200,6 +228,8 @@ Input schema type: object.
 ## refactorRenameVariable
 
 Rename a local Java variable or parameter and update its references.
+
+Hints: destructive.
 
 Input schema type: object.
 
@@ -217,6 +247,8 @@ Input schema type: object.
 ## renameFile
 
 Renames a file in the specified project.
+
+Hints: destructive.
 
 Input schema type: object.
 
