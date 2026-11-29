@@ -167,14 +167,30 @@ and main pushes. Publishing waits for success and uploads the generated p2
 repository and static homepage. Pull requests have read-only repository
 permission and cannot publish Pages.
 
-Publishing a GitHub release also runs the bootstrap and full verification against
-its tag, then attaches the two generated `eclipsectlmcp.plugin.dependencies_*.jar`
-and `eclipsectlmcp.plugin.main_*.jar` files to that release. The upload job alone
-has write access to release assets; release builds do not deploy Pages.
-To attach JARs to an existing release, run **Build and publish Eclipse update site**
-manually from `main` and set `release_tag` to its tag (for example, `v1.0.2`).
-The selected tag is built, rather than the current `main` code. Re-running this
-operation replaces assets with the same filenames.
+#### Releasing
+
+Releases are created by pushing a `v*` tag; do not create the GitHub release by hand.
+
+1. Bump the version everywhere (`X.Y.Z-SNAPSHOT` in every `pom.xml`, `X.Y.Z.qualifier`
+   in `feature.xml`, the three `MANIFEST.MF` files and `site/site.xml`) and commit it.
+2. Tag that commit and push it:
+   ```bash
+   git tag vX.Y.Z
+   git push origin main vX.Y.Z
+   ```
+
+The tag build first checks that the tag matches the versions of the root `pom.xml`,
+`feature.xml` and both plugin manifests, and fails otherwise, so a release can no
+longer ship JARs with the previous version. It then runs the bootstrap and full
+verification, and creates the release (title `EclipseCtl MCP X.Y.Z`, generated
+notes, pre-release for tags containing `-`) with the two
+`eclipsectlmcp.plugin.dependencies_X.Y.Z.*.jar` and `eclipsectlmcp.plugin.main_X.Y.Z.*.jar`
+files. The release job alone has write access to the repository contents; tag
+builds do not deploy Pages.
+
+To rebuild an existing tag, run **Build and publish Eclipse update site** manually
+and set `release_tag` to it. The selected tag is built, rather than the current
+`main` code; the release is created if missing, otherwise its JARs are replaced.
 
 ## Coverage session export
 

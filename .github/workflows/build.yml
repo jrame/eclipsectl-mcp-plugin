@@ -2,17 +2,19 @@ name: Build and publish Eclipse update site
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:
-        description: 'Existing release tag to build and attach plugin JARs to (leave blank for a normal build)'
+        description: 'Existing tag to build and publish as a GitHub release (leave blank for a normal build)'
         required: false
         type: string
 permissions:
   contents: read
+env:
+  # Set for a pushed v* tag or a manual run with release_tag; empty otherwise.
+  RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
 jobs:
   build:
     timeout-minutes: 30
@@ -21,6 +23,25 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.ref }}
+      - name: Check that the release tag matches the project version
+        if: env.RELEASE_TAG != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected="${RELEASE_TAG#v}"
+          pom=$(grep -m1 -oP '(?<=<version>)[^<]+' pom.xml)
+          feature=$(sed -n '/<feature/,/>/p' features/feature.eclipsectl.mcp/feature.xml | grep -m1 -oP '(?<=\bversion=")[^"]+')
+          main=$(grep -m1 -oP '(?<=^Bundle-Version: )\S+' plugins/plugin.eclipsectl.mcp.main/META-INF/MANIFEST.MF)
+          deps=$(grep -m1 -oP '(?<=^Bundle-Version: )\S+' plugins/plugin.eclipsectl.mcp.dependencies/META-INF/MANIFEST.MF)
+          status=0
+          for entry in "pom.xml=${pom%-SNAPSHOT}" "feature.xml=${feature%.qualifier}" \
+                       "main MANIFEST.MF=${main%.qualifier}" "dependencies MANIFEST.MF=${deps%.qualifier}"; do
+            if [[ "${entry#*=}" != "$expected" ]]; then
+              echo "::error::Tag $RELEASE_TAG expects version $expected, but ${entry%%=*} has ${entry#*=}. Bump the version before tagging." >&2
+              status=1
+            fi
+          done
+          exit $status
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -50,7 +71,7 @@ jobs:
   publish:
     timeout-minutes: 10
     needs: build
-    if: github.event_name != 'pull_request' && github.event_name != 'release' && inputs.release_tag == '' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && inputs.release_tag == '' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       pages: write
@@ -73,34 +94,42 @@ jobs:
           include-hidden-files: true
       - uses: actions/deploy-pages@v5
         id: deployment
-  release-assets:
+  release:
     timeout-minutes: 10
     needs: build
-    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     concurrency:
-      group: release-assets-${{ github.event.release.tag_name || inputs.release_tag }}
+      group: release-${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag }}
       cancel-in-progress: false
     steps:
       - uses: actions/download-artifact@v7
         with:
           name: eclipsectl-update-site
           path: release-site
-      - name: Attach plugin JARs to the release
+      - name: Create the GitHub release with the plugin JARs
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
           shopt -s nullglob
-          dependencies=(release-site/plugins/eclipsectlmcp.plugin.dependencies_*.jar)
-          main=(release-site/plugins/eclipsectlmcp.plugin.main_*.jar)
+          version="${RELEASE_TAG#v}"
+          dependencies=(release-site/plugins/eclipsectlmcp.plugin.dependencies_"$version".*.jar)
+          main=(release-site/plugins/eclipsectlmcp.plugin.main_"$version".*.jar)
           if (( ${#dependencies[@]} != 1 || ${#main[@]} != 1 )); then
-            echo 'Expected exactly one dependencies JAR and one main JAR in the verified update site.' >&2
+            echo "::error::Expected exactly one dependencies JAR and one main JAR versioned $version in the verified update site." >&2
+            ls release-site/plugins >&2 || true
             exit 1
           fi
-          gh release upload "$RELEASE_TAG" "${dependencies[0]}" "${main[0]}" --clobber
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${dependencies[0]}" "${main[0]}" --clobber
+          else
+            flags=()
+            if [[ "$RELEASE_TAG" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$RELEASE_TAG" "${dependencies[0]}" "${main[0]}" \
+              --verify-tag --generate-notes --title "EclipseCtl MCP $version" "${flags[@]}"
+          fi
