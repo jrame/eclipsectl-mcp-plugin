@@ -179,7 +179,7 @@ public class EclipseIntegrationsMcpServer
 
     @Tool(name = "runPackageTests", description = "Runs tests in a specific package and returns the results.", type = "object", destructive = false, openWorld = true)
     public String runPackageTests(
-            @ToolParam(name = "projectName", description = "The name of the project containing the tests", required = true) String projectName,
+            @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "packageName", description = "The fully qualified package name containing the tests", required = true) String packageName,
             @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
     {
@@ -189,8 +189,8 @@ public class EclipseIntegrationsMcpServer
 
     @Tool(name = "runClassTests", description = "Runs tests for a specific class and returns the results.", type = "object", destructive = false, openWorld = true)
     public String runClassTests(
-            @ToolParam(name = "projectName", description = "The name of the project containing the tests", required = true) String projectName,
-            @ToolParam(name = "className", description = "The fully qualified name of the test class", required = true) String className,
+            @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
+            @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
             @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
     {
         return unitTestService.runClassTests(projectName, className,
@@ -199,8 +199,8 @@ public class EclipseIntegrationsMcpServer
 
     @Tool(name = "runTestMethod", description = "Runs a specific test method and returns the results.", type = "object", destructive = false, openWorld = true)
     public String runTestMethod(
-            @ToolParam(name = "projectName", description = "The name of the project containing the tests", required = true) String projectName,
-            @ToolParam(name = "className", description = "The fully qualified name of the test class", required = true) String className,
+            @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
+            @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
             @ToolParam(name = "methodName", description = "The name of the test method to run", required = true) String methodName,
             @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
     {

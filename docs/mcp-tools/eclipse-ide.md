@@ -373,8 +373,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | Yes | The name of the project containing the tests |
-| className | string | String | Yes | The fully qualified name of the test class |
+| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
+| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
 
 ## runMavenBuild
@@ -402,7 +402,7 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | Yes | The name of the project containing the tests |
+| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | packageName | string | String | Yes | The fully qualified package name containing the tests |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
 
@@ -416,8 +416,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | Yes | The name of the project containing the tests |
-| className | string | String | Yes | The fully qualified name of the test class |
+| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
+| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
 | methodName | string | String | Yes | The name of the test method to run |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
 

@@ -240,39 +240,16 @@ public class UnitTestService {
     /**
      * Runs tests in a specific package.
      * 
-     * @param projectName The name of the project containing the tests
+     * @param projectName Optional project containing the package; searched across open Java projects when omitted
      * @param packageName The fully qualified package name containing the tests
      * @param timeout Maximum time in seconds to wait for test completion
      * @return A formatted string with test results
      */
     public String runPackageTests(String projectName, String packageName, Integer timeout) {
-        Objects.requireNonNull(projectName, "Project name cannot be null");
-        Objects.requireNonNull(packageName, "Package name cannot be null");
-        
-        if (projectName.isEmpty()) {
-            throw new IllegalArgumentException("Error: Project name cannot be empty.");
-        }
-        
-        if (packageName.isEmpty()) {
-            throw new IllegalArgumentException("Error: Package name cannot be empty.");
-        }
-        
-        if (timeout == null || timeout <= 0) {
-            timeout = 60; // Default timeout of 60 seconds
-        }
-        
+        requireText(packageName, "Package name");
         try {
-            IJavaProject javaProject = getJavaProject( projectName );
-            
-            // Find the package
-            IPackageFragment pkg = findPackage(javaProject, packageName);
-            if (pkg == null) {
-                throw new RuntimeException("Error: Package '" + packageName + "' not found in project '" + projectName + "'.");
-            }
-            
-            // Run the tests
-            return launchJUnitTests(javaProject, pkg, null, timeout);
-            
+            IPackageFragment pkg = JavaTestTargets.resolvePackage(projectName, packageName);
+            return launchJUnitTests(pkg.getJavaProject(), pkg, null, defaultTimeout(timeout));
         } catch (CoreException e) {
             throw new RuntimeException("Error running tests: " + e.getMessage(), e);
         }
@@ -281,39 +258,16 @@ public class UnitTestService {
     /**
      * Runs tests for a specific class.
      * 
-     * @param projectName The name of the project containing the tests
-     * @param className The fully qualified name of the test class
+     * @param projectName Optional project containing the class; searched across open Java projects when omitted
+     * @param className Simple or fully qualified name of the test class
      * @param timeout Maximum time in seconds to wait for test completion
      * @return A formatted string with test results
      */
     public String runClassTests(String projectName, String className, Integer timeout) {
-        Objects.requireNonNull(projectName, "Project name cannot be null");
-        Objects.requireNonNull(className, "Class name cannot be null");
-        
-        if (projectName.isEmpty()) {
-            throw new IllegalArgumentException("Error: Project name cannot be empty.");
-        }
-        
-        if (className.isEmpty()) {
-            throw new IllegalArgumentException("Error: Class name cannot be empty.");
-        }
-        
-        if (timeout == null || timeout <= 0) {
-            timeout = 60; // Default timeout of 60 seconds
-        }
-        
+        requireText(className, "Class name");
         try {
-            IJavaProject javaProject = getJavaProject( projectName );
-            
-            // Find the class
-            IType type = javaProject.findType(className);
-            if (type == null) {
-                throw new RuntimeException("Error: Class '" + className + "' not found in project '" + projectName + "'.");
-            }
-            
-            // Run the tests
-            return launchJUnitTests(javaProject, null, type, timeout);
-            
+            IType type = JavaTestTargets.resolveType(projectName, className);
+            return launchJUnitTests(type.getJavaProject(), null, type, defaultTimeout(timeout));
         } catch (CoreException e) {
             throw new RuntimeException("Error running tests: " + e.getMessage(), e);
         }
@@ -322,57 +276,36 @@ public class UnitTestService {
     /**
      * Runs a specific test method.
      * 
-     * @param projectName The name of the project containing the tests
-     * @param className The fully qualified name of the test class
+     * @param projectName Optional project containing the class; searched across open Java projects when omitted
+     * @param className Simple or fully qualified name of the test class
      * @param methodName The name of the test method to run
      * @param timeout Maximum time in seconds to wait for test completion
      * @return A formatted string with test results
      */
     public String runTestMethod(String projectName, String className, String methodName, Integer timeout) {
-        Objects.requireNonNull(projectName, "Project name cannot be null");
-        Objects.requireNonNull(className, "Class name cannot be null");
-        Objects.requireNonNull(methodName, "Method name cannot be null");
-        
-        if (projectName.isEmpty()) {
-            throw new IllegalArgumentException("Error: Project name cannot be empty.");
-        }
-        
-        if (className.isEmpty()) {
-            throw new IllegalArgumentException("Error: Class name cannot be empty.");
-        }
-        
-        if (methodName.isEmpty()) {
-            throw new IllegalArgumentException("Error: Method name cannot be empty.");
-        }
-        
-        if (timeout == null || timeout <= 0) {
-            timeout = 60; // Default timeout of 60 seconds
-        }
-        
+        requireText(className, "Class name");
+        requireText(methodName, "Method name");
         try {
-            IJavaProject javaProject = getJavaProject( projectName );
-            
-            // Find the class
-            IType type = javaProject.findType(className);
-            if (type == null) {
-                throw new RuntimeException("Error: Class '" + className + "' not found in project '" + projectName + "'.");
+            IType type = JavaTestTargets.resolveType(projectName, className);
+            if (findMethod(type, methodName) == null) {
+                throw new IllegalArgumentException("Error: Method '" + methodName + "' not found in class '"
+                        + type.getFullyQualifiedName('.') + "'.");
             }
-            
-            // Find the method
-            IMethod method = findMethod(type, methodName);
-            if (method == null) {
-                throw new RuntimeException("Error: Method '" + methodName + "' not found in class '" + className + "'.");
-            }
-            
-            // Create a test name with the specific method
-            String testName = className + "." + methodName;
-            
-            // Run the tests
-            return launchJUnitTests(javaProject, null, type, timeout, methodName);
-            
+            return launchJUnitTests(type.getJavaProject(), null, type, defaultTimeout(timeout), methodName);
         } catch (CoreException e) {
             throw new RuntimeException("Error running tests: " + e.getMessage(), e);
         }
+    }
+    
+    private static void requireText(String value, String label) {
+        Objects.requireNonNull(value, label + " cannot be null");
+        if (value.isBlank()) {
+            throw new IllegalArgumentException("Error: " + label + " cannot be empty.");
+        }
+    }
+    
+    private static int defaultTimeout(Integer timeout) {
+        return timeout == null || timeout <= 0 ? 60 : timeout;
     }
     
     /**
@@ -382,21 +315,6 @@ public class UnitTestService {
         for (IMethod method : type.getMethods()) {
             if (method.getElementName().equals(methodName)) {
                 return method;
-            }
-        }
-        return null;
-    }
-    
-    /**
-     * Finds a package in a Java project by name.
-     */
-    private IPackageFragment findPackage(IJavaProject javaProject, String packageName) throws JavaModelException {
-        for (IPackageFragmentRoot root : javaProject.getPackageFragmentRoots()) {
-            if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
-                IPackageFragment pkg = root.getPackageFragment(packageName);
-                if (pkg.exists()) {
-                    return pkg;
-                }
             }
         }
         return null;
