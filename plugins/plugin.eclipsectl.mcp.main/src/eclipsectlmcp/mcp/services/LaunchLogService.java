@@ -4,6 +4,9 @@ import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
@@ -28,7 +31,7 @@ import jakarta.inject.Inject;
 @Creatable
 public class LaunchLogService {
 
-	private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH-mm-ss");
+	private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 	private static final long POLL_INTERVAL_MS = 500;
 
 	@Inject
@@ -46,21 +49,18 @@ public class LaunchLogService {
 	 */
 	public String startLogging(ILaunch launch, String configName, String mode) {
 		File logDir = getLogDirectory();
-		String timestamp = LocalDateTime.now().format(TIMESTAMP_FORMAT);
-		String safeConfigName = configName.replaceAll("[^a-zA-Z0-9._-]", "_");
-		if (safeConfigName.length() > 128) {
-			safeConfigName = safeConfigName.substring(0, 128);
-		}
-		File logFile = new File(logDir, safeConfigName + "_" + timestamp + "_" + LaunchHistory.id(launch) + ".log");
+		LocalDateTime now = LocalDateTime.now();
+		File logFile = null;
 
 		try {
+			logFile = createLogFile(logDir.toPath(), configName, now).toFile();
 			PrintWriter writer = new PrintWriter(new FileWriter(logFile, true), true);
 			launch.setAttribute(LaunchHistory.LOG_PATH, logFile.getAbsolutePath());
 			Instant startTime = Instant.now();
 
 			// Write header
 			writer.println("=== Launch: " + configName + " | Mode: " + mode
-					+ " | Started: " + LocalDateTime.now() + " ===");
+					+ " | ID: " + LaunchHistory.id(launch) + " | Started: " + now + " ===");
 			writer.println();
 			writer.flush();
 
@@ -72,8 +72,35 @@ public class LaunchLogService {
 			return logFile.getAbsolutePath();
 
 		} catch (IOException e) {
-			logger.error("Failed to create log file: " + logFile.getAbsolutePath(), e);
+			logger.error("Failed to create log file in " + logDir.getAbsolutePath()
+					+ (logFile != null ? ": " + logFile.getName() : ""), e);
 			return null;
+		}
+	}
+
+	/**
+	 * Creates an empty, uniquely named log file {@code yyyy-MM-dd_HH-mm-ss[-N]_<config>.log}.
+	 * The timestamp comes first so files sort chronologically; a {@code -1}, {@code -2}... suffix
+	 * is added when several launches start in the same second.
+	 */
+	static Path createLogFile(Path directory, String configName, LocalDateTime time) throws IOException {
+		Files.createDirectories(directory);
+		String safeConfigName = configName.replaceAll("[^a-zA-Z0-9._-]", "_");
+		if (safeConfigName.isEmpty()) {
+			safeConfigName = "launch";
+		}
+		if (safeConfigName.length() > 128) {
+			safeConfigName = safeConfigName.substring(0, 128);
+		}
+		String timestamp = time.format(TIMESTAMP_FORMAT);
+		for (int attempt = 0; ; attempt++) {
+			String suffix = attempt == 0 ? "" : "-" + attempt;
+			Path file = directory.resolve(timestamp + suffix + "_" + safeConfigName + ".log").toAbsolutePath();
+			try {
+				return Files.createFile(file);
+			} catch (FileAlreadyExistsException e) {
+				// Another launch started in the same second: try the next suffix.
+			}
 		}
 	}
 
