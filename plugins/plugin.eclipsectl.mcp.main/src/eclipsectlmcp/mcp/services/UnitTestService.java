@@ -4,6 +4,8 @@ import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.tools.UISynchronizeCallable;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -46,6 +48,8 @@ import jakarta.inject.Inject;
 
 @Creatable
 public class UnitTestService {
+
+    private final JavaLaunchTargetResolver targetResolver = new JavaLaunchTargetResolver();
     
     @Inject
     ILog logger;
@@ -237,66 +241,182 @@ public class UnitTestService {
         return results.toString();
     }
     
+    /** Runs tests in a package with the auto-detected framework, in run mode. */
+    public String runPackageTests(String projectName, String packageName, Integer timeout) {
+        return runPackageTests(projectName, packageName, timeout, null, null);
+    }
+
     /**
      * Runs tests in a specific package.
-     * 
+     *
      * @param projectName Optional project containing the package; searched across open Java projects when omitted
      * @param packageName The fully qualified package name containing the tests
      * @param timeout Maximum time in seconds to wait for test completion
+     * @param type auto (default), junit4, junit5 or testng
+     * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runPackageTests(String projectName, String packageName, Integer timeout) {
+    public String runPackageTests(String projectName, String packageName, Integer timeout, String type, Boolean debug) {
         requireText(packageName, "Package name");
         try {
             IPackageFragment pkg = JavaTestTargets.resolvePackage(projectName, packageName);
-            return launchJUnitTests(pkg.getJavaProject(), pkg, null, defaultTimeout(timeout));
-        } catch (CoreException e) {
-            throw new RuntimeException("Error running tests: " + e.getMessage(), e);
+            List<IType> types = new ArrayList<>();
+            for (ICompilationUnit unit : pkg.getCompilationUnits()) {
+                types.addAll(List.of(unit.getTypes()));
+            }
+            LaunchConfigurationKind kind = testKind(type, types, true);
+            if (kind == LaunchConfigurationKind.TESTNG) {
+                List<IType> testNgTypes = new ArrayList<>();
+                for (IType candidate : types) {
+                    if (detect(candidate) == LaunchConfigurationKind.TESTNG) {
+                        testNgTypes.add(candidate);
+                    }
+                }
+                return TestNgTestLauncher.run(uiSync, pkg.getJavaProject(),
+                        TestNgDependencies.forClasses(pkg.getJavaProject(), testNgTypes), false, mode(debug),
+                        defaultTimeout(timeout));
+            }
+            return launchJUnitTests(pkg.getJavaProject(), pkg, null, defaultTimeout(timeout), null, kind, mode(debug));
+        } catch (Exception e) {
+            return failure(e);
         }
     }
-    
+
+    /** Runs tests for a class with the auto-detected framework, in run mode. */
+    public String runClassTests(String projectName, String className, Integer timeout) {
+        return runClassTests(projectName, className, timeout, null, null);
+    }
+
     /**
-     * Runs tests for a specific class.
-     * 
+     * Runs tests for one class, or several comma-separated TestNG classes. TestNG runs also
+     * include the classes providing the groups and methods they depend on, transitively.
+     *
      * @param projectName Optional project containing the class; searched across open Java projects when omitted
-     * @param className Simple or fully qualified name of the test class
+     * @param className Simple or fully qualified class name; comma-separated names for TestNG
      * @param timeout Maximum time in seconds to wait for test completion
+     * @param type auto (default), junit4, junit5 or testng
+     * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runClassTests(String projectName, String className, Integer timeout) {
+    public String runClassTests(String projectName, String className, Integer timeout, String type, Boolean debug) {
         requireText(className, "Class name");
         try {
-            IType type = JavaTestTargets.resolveType(projectName, className);
-            return launchJUnitTests(type.getJavaProject(), null, type, defaultTimeout(timeout));
-        } catch (CoreException e) {
-            throw new RuntimeException("Error running tests: " + e.getMessage(), e);
+            List<IType> types = new ArrayList<>();
+            for (String name : className.split(",")) {
+                if (!name.isBlank()) {
+                    types.add(JavaTestTargets.resolveType(projectName, name.trim()));
+                }
+            }
+            IJavaProject project = types.get(0).getJavaProject();
+            TestNgTestLauncher.sameProject(project, types);
+            LaunchConfigurationKind kind = testKind(type, types, false);
+            if (kind == LaunchConfigurationKind.TESTNG) {
+                return TestNgTestLauncher.run(uiSync, project, TestNgDependencies.forClasses(project, types), false,
+                        mode(debug), defaultTimeout(timeout));
+            }
+            if (types.size() > 1) {
+                throw new IllegalArgumentException("Error: A JUnit launch runs one class. Run the classes "
+                        + "separately or use runPackageTests.");
+            }
+            return launchJUnitTests(project, null, types.get(0), defaultTimeout(timeout), null, kind, mode(debug));
+        } catch (Exception e) {
+            return failure(e);
         }
     }
-    
+
+    /** Runs one test method with the auto-detected framework, in run mode. */
+    public String runTestMethod(String projectName, String className, String methodName, Integer timeout) {
+        return runTestMethod(projectName, className, methodName, timeout, null, null);
+    }
+
     /**
-     * Runs a specific test method.
-     * 
+     * Runs a specific test method. A TestNG run also includes the methods it depends on
+     * through dependsOnMethods and dependsOnGroups, transitively.
+     *
      * @param projectName Optional project containing the class; searched across open Java projects when omitted
      * @param className Simple or fully qualified name of the test class
      * @param methodName The name of the test method to run
      * @param timeout Maximum time in seconds to wait for test completion
+     * @param type auto (default), junit4, junit5 or testng
+     * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runTestMethod(String projectName, String className, String methodName, Integer timeout) {
+    public String runTestMethod(String projectName, String className, String methodName, Integer timeout,
+            String type, Boolean debug) {
         requireText(className, "Class name");
         requireText(methodName, "Method name");
         try {
-            IType type = JavaTestTargets.resolveType(projectName, className);
-            if (findMethod(type, methodName) == null) {
+            IType testClass = JavaTestTargets.resolveType(projectName, className);
+            if (findMethod(testClass, methodName) == null) {
                 throw new IllegalArgumentException("Error: Method '" + methodName + "' not found in class '"
-                        + type.getFullyQualifiedName('.') + "'.");
+                        + testClass.getFullyQualifiedName('.') + "'.");
             }
-            return launchJUnitTests(type.getJavaProject(), null, type, defaultTimeout(timeout), methodName);
-        } catch (CoreException e) {
-            throw new RuntimeException("Error running tests: " + e.getMessage(), e);
+            IJavaProject project = testClass.getJavaProject();
+            LaunchConfigurationKind kind = testKind(type, List.of(testClass), false);
+            if (kind == LaunchConfigurationKind.TESTNG) {
+                return TestNgTestLauncher.run(uiSync, project,
+                        TestNgDependencies.forMethod(project, testClass, methodName), true, mode(debug),
+                        defaultTimeout(timeout));
+            }
+            return launchJUnitTests(project, null, testClass, defaultTimeout(timeout), methodName, kind, mode(debug));
+        } catch (Exception e) {
+            return failure(e);
         }
     }
-    
+
+    /** Forced type, or the single framework detected in the given classes. */
+    private LaunchConfigurationKind testKind(String type, List<IType> types, boolean ignoreNonTests)
+            throws CoreException {
+        LaunchConfigurationKind requested = type == null || type.isBlank()
+                ? LaunchConfigurationKind.AUTO : LaunchConfigurationKind.parse(type);
+        if (requested == LaunchConfigurationKind.JAVA) {
+            throw new IllegalArgumentException("Error: type must be auto, junit4, junit5 or testng.");
+        }
+        if (requested != LaunchConfigurationKind.AUTO) {
+            return requested;
+        }
+        Set<LaunchConfigurationKind> kinds = new LinkedHashSet<>();
+        for (IType candidate : types) {
+            LaunchConfigurationKind kind = ignoreNonTests ? detect(candidate) : targetResolver.detectKind(candidate);
+            if (kind == LaunchConfigurationKind.JAVA && !ignoreNonTests) {
+                throw new IllegalArgumentException("Error: '" + candidate.getFullyQualifiedName('.')
+                        + "' is not a JUnit or TestNG test class.");
+            }
+            if (kind != null && kind != LaunchConfigurationKind.JAVA) {
+                kinds.add(kind);
+            }
+        }
+        if (kinds.size() > 1) {
+            throw new IllegalArgumentException("Error: Several test frameworks were detected (" + kinds.stream()
+                    .map(LaunchConfigurationKind::value).toList() + "). Pass type explicitly.");
+        }
+        // A package without detectable tests keeps the previous JUnit 5 behaviour.
+        return kinds.isEmpty() ? LaunchConfigurationKind.JUNIT5 : kinds.iterator().next();
+    }
+
+    private LaunchConfigurationKind detect(IType type) {
+        try {
+            return targetResolver.detectKind(type);
+        } catch (CoreException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static String mode(Boolean debug) {
+        return Boolean.TRUE.equals(debug) ? ILaunchManager.DEBUG_MODE : ILaunchManager.RUN_MODE;
+    }
+
+    private String failure(Exception e) {
+        if (e instanceof IllegalArgumentException) {
+            throw (IllegalArgumentException) e;
+        }
+        if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        logger.error("Error running tests", e);
+        return ToolExecution.error("Error running tests: " + e.getMessage());
+    }
+
     private static void requireText(String value, String label) {
         Objects.requireNonNull(value, label + " cannot be null");
         if (value.isBlank()) {
@@ -323,9 +443,10 @@ public class UnitTestService {
     /**
      * Launches JUnit tests using Eclipse's JUnit infrastructure.
      */
-    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment, 
+    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
                                     IType testClass, int timeout) {
-        return launchJUnitTests(javaProject, packageFragment, testClass, timeout, null);
+        return launchJUnitTests(javaProject, packageFragment, testClass, timeout, null,
+                LaunchConfigurationKind.JUNIT5, ILaunchManager.RUN_MODE);
     }
     
     /**
@@ -333,11 +454,13 @@ public class UnitTestService {
      */
     @SuppressWarnings("restriction")
     private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
-                                   IType testClass, int timeout, String methodName) {
+                                   IType testClass, int timeout, String methodName,
+                                   LaunchConfigurationKind kind, String mode) {
         var results = new ConcurrentHashMap<ILaunch, CompletableFuture<TestRunResult>>();
         
         try {
-            ILaunchConfiguration configuration = createTestConfiguration(javaProject, packageFragment, testClass, methodName);
+            ILaunchConfiguration configuration = createTestConfiguration(javaProject, packageFragment, testClass,
+                    methodName, kind);
             // Register a test run listener to collect results
             TestRunListener listener = new TestRunListener() {
                 private final ConcurrentHashMap<ITestRunSession, TestRunResult> activeRuns = new ConcurrentHashMap<>();
@@ -385,7 +508,7 @@ public class UnitTestService {
             JUnitCore.addTestRunListener(listener);
             
             try {
-                ILaunch launch = uiSync.syncCall(() -> configuration.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor()));
+                ILaunch launch = uiSync.syncCall(() -> configuration.launch(mode, new NullProgressMonitor()));
                 if (launch == null) {
                     return ToolExecution.error("Error: The JUnit launch did not start.");
                 }
@@ -417,7 +540,7 @@ public class UnitTestService {
     }
 
     private ILaunchConfiguration createTestConfiguration(IJavaProject javaProject, IPackageFragment packageFragment,
-            IType testClass, String methodName) throws CoreException {
+            IType testClass, String methodName, LaunchConfigurationKind kind) throws CoreException {
         ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
         ILaunchConfigurationType type = launchManager.getLaunchConfigurationType("org.eclipse.jdt.junit.launchconfig");
         ILaunchConfigurationWorkingCopy workingCopy = type.newInstance(null, "UnitTestService-" + UUID.randomUUID());
@@ -432,7 +555,8 @@ public class UnitTestService {
             workingCopy.setAttribute("org.eclipse.jdt.junit.CONTAINER",
                     (packageFragment == null ? javaProject.getPath() : packageFragment.getPath()).toString());
         }
-        workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_KIND", "org.eclipse.jdt.junit.loader.junit5");
+        workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_KIND", kind == LaunchConfigurationKind.JUNIT4
+                ? "org.eclipse.jdt.junit.loader.junit4" : "org.eclipse.jdt.junit.loader.junit5");
         return workingCopy.doSave();
     }
     

@@ -181,20 +181,24 @@ public class EclipseIntegrationsMcpServer
     public String runPackageTests(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "packageName", description = "The fully qualified package name containing the tests", required = true) String packageName,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
+            @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runPackageTests(projectName, packageName,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60));
+                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
     }
 
-    @Tool(name = "runClassTests", description = "Runs tests for a specific class and returns the results.", type = "object", destructive = false, openWorld = true)
+    @Tool(name = "runClassTests", description = "Runs tests for a class (or several comma-separated TestNG classes) and returns the results.", type = "object", destructive = false, openWorld = true)
     public String runClassTests(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
-            @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
+            @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG", required = true) String className,
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
+            @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runClassTests(projectName, className,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60));
+                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
     }
 
     @Tool(name = "runTestMethod", description = "Runs a specific test method and returns the results.", type = "object", destructive = false, openWorld = true)
@@ -202,10 +206,12 @@ public class EclipseIntegrationsMcpServer
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
             @ToolParam(name = "methodName", description = "The name of the test method to run", required = true) String methodName,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
+            @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runTestMethod(projectName, className, methodName,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60));
+                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
     }
 
     @Tool(name = "findTestClasses", description = "Finds all test classes in a project.", type = "object", readOnly = true)

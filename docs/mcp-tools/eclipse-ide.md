@@ -365,7 +365,7 @@ Input schema type: object.
 
 ## runClassTests
 
-Runs tests for a specific class and returns the results.
+Runs tests for a class (or several comma-separated TestNG classes) and returns the results.
 
 Hints: non-destructive, open-world.
 
@@ -374,8 +374,10 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
-| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
+| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
+| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 
 ## runMavenBuild
 
@@ -405,6 +407,8 @@ Input schema type: object.
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | packageName | string | String | Yes | The fully qualified package name containing the tests |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
+| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 
 ## runTestMethod
 
@@ -420,6 +424,8 @@ Input schema type: object.
 | className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
 | methodName | string | String | Yes | The name of the test method to run |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
+| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 
 ## searchAndReplace
 
