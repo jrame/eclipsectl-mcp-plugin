@@ -7,7 +7,7 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -77,12 +77,12 @@ public class CoverageSessionExportTest {
 
 	@Test public void exportsBinaryDataWithSafeTruncatedNameAndNoOverwrite() throws Exception {
 		ICoverageSession session = session(config, false);
-		LocalDateTime time = LocalDateTime.of(2026, 10, 26, 21, 15, 30);
+		Instant time = Instant.parse("2026-10-26T21:15:30.123Z");
 		String name = "FooNgTest:/\\*?\"<>|" + "x".repeat(50);
 		Path directory = temp.resolve(".logs/eclipsectl");
 		Path first = CoverageSessionExport.write(session, directory, name, time);
 		byte[] original = Files.readAllBytes(first);
-		assertEquals("2026-10-26_21-15-30-000_" + name.replaceAll("[^a-zA-Z0-9._-]", "_").substring(0, 32) + ".exec", first.getFileName().toString());
+		assertEquals("2026-10-26T21h15m30Z_" + name.replaceAll("[^a-zA-Z0-9._-]", "_").substring(0, 32) + ".exec", first.getFileName().toString());
 		assertEquals(directory.toAbsolutePath(), first.getParent());
 		assertTrue(first.isAbsolute());
 		ExecFileLoader reader = new ExecFileLoader();
@@ -95,7 +95,7 @@ public class CoverageSessionExportTest {
 	}
 
 	@Test public void failedWriteRemovesPartialFile() throws Exception {
-		assertThrows(CoreException.class, () -> CoverageSessionExport.write(session(config, true), temp, "Foo", LocalDateTime.now()));
+		assertThrows(CoreException.class, () -> CoverageSessionExport.write(session(config, true), temp, "Foo", Instant.now()));
 		try (var paths = Files.list(temp)) { assertEquals(0, paths.count()); }
 	}
 

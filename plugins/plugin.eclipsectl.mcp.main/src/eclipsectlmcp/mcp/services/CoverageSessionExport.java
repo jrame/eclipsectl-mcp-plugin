@@ -8,8 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -24,7 +23,6 @@ import org.jacoco.core.data.ExecutionDataWriter;
 
 /** Loaded only after checking that the optional EclEmma bundle is available. */
 final class CoverageSessionExport implements CoverageService.CoverageExport {
-	private static final DateTimeFormatter TIMESTAMP = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss-SSS");
 	private final ISessionManager manager;
 	private final Path directory;
 	private final Duration timeout;
@@ -56,7 +54,7 @@ final class CoverageSessionExport implements CoverageService.CoverageExport {
 
 	@Override public String export(ILaunch launch, String configName) throws Exception {
 		ICoverageSession session = awaitSession(launch);
-		return write(session, directory, configName, LocalDateTime.now()).toString();
+		return write(session, directory, configName, Instant.now()).toString();
 	}
 
 	ICoverageSession awaitSession(ILaunch launch) throws Exception {
@@ -86,12 +84,12 @@ final class CoverageSessionExport implements CoverageService.CoverageExport {
 		}
 	}
 
-	static Path write(ICoverageSession session, Path directory, String configName, LocalDateTime time) throws Exception {
+	static Path write(ICoverageSession session, Path directory, String configName, Instant time) throws Exception {
 		Files.createDirectories(directory);
 		String safeName = configName.replaceAll("[^a-zA-Z0-9._-]", "_");
 		if (safeName.isEmpty()) safeName = "coverage";
 		safeName = safeName.substring(0, Math.min(32, safeName.length()));
-		String timestamp = time.format(TIMESTAMP);
+		String timestamp = LogFileTimestamps.format(time);
 		for (int attempt = 0; ; attempt++) {
 			String suffix = attempt == 0 ? "" : "-" + attempt;
 			Path file = directory.resolve(timestamp + suffix + "_" + safeName + ".exec").toAbsolutePath();

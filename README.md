@@ -198,11 +198,12 @@ and set `release_tag` to it. The selected tag is built, rather than the current
 that launch completes. Files are written under the **Eclipse workspace root**:
 
 ```text
-.logs/eclipsectl/2026-10-26_21-15-30-123_FooNgTest.exec
+.logs/eclipsectl/2026-10-26T21h15m30Z_FooNgTest.exec
 ```
 
-The timestamp uses Eclipse's local time, including milliseconds. The launch
-configuration name is made filename-safe and truncated to 32 characters.
+The timestamp is in UTC (`yyyy-MM-ddTHHhmmmssZ`, the same format as the run logs
+in that folder); a `-1`, `-2`... suffix is added when two exports share the same
+second. The launch configuration name is made filename-safe and truncated to 32 characters.
 Existing exports are never overwritten. The file contains JaCoCo binary execution
 data in the standard `.exec` format, importable in
 EclEmma. The response includes `Coverage session: <absolute path>`; the CLI also

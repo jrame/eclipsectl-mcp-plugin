@@ -9,8 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -31,7 +29,6 @@ import jakarta.inject.Inject;
 @Creatable
 public class LaunchLogService {
 
-	private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
 	private static final long POLL_INTERVAL_MS = 500;
 
 	@Inject
@@ -49,18 +46,17 @@ public class LaunchLogService {
 	 */
 	public String startLogging(ILaunch launch, String configName, String mode) {
 		File logDir = getLogDirectory();
-		LocalDateTime now = LocalDateTime.now();
+		Instant startTime = Instant.now();
 		File logFile = null;
 
 		try {
-			logFile = createLogFile(logDir.toPath(), configName, now).toFile();
+			logFile = createLogFile(logDir.toPath(), configName, startTime).toFile();
 			PrintWriter writer = new PrintWriter(new FileWriter(logFile, true), true);
 			launch.setAttribute(LaunchHistory.LOG_PATH, logFile.getAbsolutePath());
-			Instant startTime = Instant.now();
 
 			// Write header
 			writer.println("=== Launch: " + configName + " | Mode: " + mode
-					+ " | ID: " + LaunchHistory.id(launch) + " | Started: " + now + " ===");
+					+ " | ID: " + LaunchHistory.id(launch) + " | Started: " + startTime + " ===");
 			writer.println();
 			writer.flush();
 
@@ -79,11 +75,12 @@ public class LaunchLogService {
 	}
 
 	/**
-	 * Creates an empty, uniquely named log file {@code yyyy-MM-dd_HH-mm-ss[-N]_<config>.log}.
+	 * Creates an empty, uniquely named log file {@code <timestamp>[-N]_<config>.log}
+	 * (see {@link LogFileTimestamps}, e.g. {@code 2026-12-10T19h38m01Z_MyApp.log}).
 	 * The timestamp comes first so files sort chronologically; a {@code -1}, {@code -2}... suffix
 	 * is added when several launches start in the same second.
 	 */
-	static Path createLogFile(Path directory, String configName, LocalDateTime time) throws IOException {
+	static Path createLogFile(Path directory, String configName, Instant time) throws IOException {
 		Files.createDirectories(directory);
 		String safeConfigName = configName.replaceAll("[^a-zA-Z0-9._-]", "_");
 		if (safeConfigName.isEmpty()) {
@@ -92,7 +89,7 @@ public class LaunchLogService {
 		if (safeConfigName.length() > 128) {
 			safeConfigName = safeConfigName.substring(0, 128);
 		}
-		String timestamp = time.format(TIMESTAMP_FORMAT);
+		String timestamp = LogFileTimestamps.format(time);
 		for (int attempt = 0; ; attempt++) {
 			String suffix = attempt == 0 ? "" : "-" + attempt;
 			Path file = directory.resolve(timestamp + suffix + "_" + safeConfigName + ".log").toAbsolutePath();
