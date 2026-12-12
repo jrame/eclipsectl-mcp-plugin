@@ -42,6 +42,7 @@ public class TestToolCatalog {
             require(contract.contains("\"tool\":\"test\",\"hints\":{\"readOnly\":false,\"destructive\":true,\"idempotent\":false,\"openWorld\":false}"), "default contract hints");
             require(contract.contains("\"tool\":\"lookup\",\"hints\":{\"readOnly\":true,\"destructive\":false,\"idempotent\":true,\"openWorld\":true}"), "read-only contract hints");
             require(contract.contains("{\"name\":\"patterns\",\"type\":\"string|array\",\"items\":\"string\",\"javaType\":\"Object\""), "union contract");
+            require(contract.contains("\"description\":") && !contract.contains("\"description\":null"), "contract descriptions");
             write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\") Object", "type=\"string|array\") String"));
             run(root, true, false, "Schema/Java type mismatch");
             write(root, SOURCE + "servers/Fixture.java", SERVER.replace("type=\"string|array\"", "type=\"string|number\""));

@@ -202,6 +202,25 @@ public class GenerateToolCatalog {
         return List.copyOf(servers.values());
     }
 
+    /** JSON string literal; descriptions let clients detect wording changes, not only schema changes. */
+    static String json(String value) {
+        var out = new StringBuilder("\"");
+        for (char c : (value == null ? "" : value).toCharArray()) {
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                case '\n' -> out.append("\\n");
+                case '\r' -> out.append("\\r");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (c < 0x20) out.append(String.format("\\u%04x", (int) c));
+                    else out.append(c);
+                }
+            }
+        }
+        return out.append('"').toString();
+    }
+
     static String md(String value) {
         return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
                 .replace("\\", "&#92;").replace("|", "&#124;").replace("`", "&#96;")
@@ -266,9 +285,10 @@ public class GenerateToolCatalog {
                 firstParam = false;
                 contract.append("{\"name\":\"").append(param.name()).append("\",\"type\":\"").append(param.type()).append('"');
                 if (param.types().contains("array")) contract.append(",\"items\":\"").append(param.items()).append('"');
-                contract.append(",\"javaType\":\"").append(param.javaType()).append("\",\"required\":").append(param.required()).append('}');
+                contract.append(",\"javaType\":\"").append(param.javaType()).append("\",\"required\":").append(param.required())
+                        .append(",\"description\":").append(json(param.description())).append('}');
             }
-            contract.append("]}");
+            contract.append("],\"description\":").append(json(tool.description())).append('}');
         }
         output.put(Path.of("docs/mcp-tool-contract.json"), contract.append("\n]\n").toString());
         output.put(Path.of("docs/mcp-tools.md"), index.toString());
