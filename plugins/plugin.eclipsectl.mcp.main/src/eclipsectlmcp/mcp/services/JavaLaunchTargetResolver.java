@@ -11,19 +11,25 @@ import java.util.Set;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.Flags;
-import org.eclipse.jdt.core.IAnnotation;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IImportDeclaration;
+import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.search.IJavaSearchConstants;
+import org.eclipse.jdt.core.search.IJavaSearchScope;
+import org.eclipse.jdt.core.search.SearchEngine;
+import org.eclipse.jdt.core.search.SearchPattern;
+import org.eclipse.jdt.core.search.TypeNameMatch;
+import org.eclipse.jdt.core.search.TypeNameMatchRequestor;
 
 /**
- * Resolves Java types and detects the launch kind from test annotations/imports.
+ * Resolves Java types and detects their launch kind from the test annotations they declare or inherit,
+ * with import-based detection only as a fallback for classes that look like tests.
  */
 final class JavaLaunchTargetResolver {
 
@@ -31,23 +37,20 @@ final class JavaLaunchTargetResolver {
 		String normalizedClass = className.endsWith(".java")
 				? className.substring(0, className.length() - ".java".length())
 				: className;
+		List<IJavaProject> candidates = candidateProjects(projectName);
 		Map<String, LaunchTarget> matches = new LinkedHashMap<>();
-		for (IJavaProject javaProject : candidateProjects(projectName)) {
+		for (IJavaProject javaProject : candidates) {
+			// Qualified names, nested types written Outer.Inner and binary types of the classpath.
 			IType directMatch = javaProject.findType(normalizedClass);
 			if (isUsableMatch(directMatch, requireMain)) {
-				matches.put(directMatch.getHandleIdentifier(), new LaunchTarget(javaProject, directMatch));
+				IJavaProject owner = directMatch.isBinary() ? javaProject : directMatch.getJavaProject();
+				matches.putIfAbsent(directMatch.getHandleIdentifier(), new LaunchTarget(owner, directMatch));
 			}
-			for (IPackageFragment fragment : javaProject.getPackageFragments()) {
-				if (fragment.getKind() != IPackageFragmentRoot.K_SOURCE) {
-					continue;
-				}
-				for (ICompilationUnit unit : fragment.getCompilationUnits()) {
-					for (IType type : unit.getAllTypes()) {
-						if (matchesTypeName(type, normalizedClass) && isUsableMatch(type, requireMain)) {
-							matches.put(type.getHandleIdentifier(), new LaunchTarget(javaProject, type));
-						}
-					}
-				}
+		}
+		// Source types by simple or qualified name, from the search index instead of walking every unit.
+		for (IType type : searchSourceTypes(candidates, normalizedClass)) {
+			if (matchesTypeName(type, normalizedClass) && isUsableMatch(type, requireMain)) {
+				matches.putIfAbsent(type.getHandleIdentifier(), new LaunchTarget(type.getJavaProject(), type));
 			}
 		}
 
@@ -73,25 +76,18 @@ final class JavaLaunchTargetResolver {
 		return matches.values().iterator().next();
 	}
 
+	/**
+	 * The launch kind of a class: the frameworks of the annotations it declares, else of the test methods
+	 * it inherits, else (for classes named or shaped like tests) of its imports, else Java for a main class.
+	 */
 	LaunchConfigurationKind detectKind(IType type) throws CoreException {
-		ICompilationUnit unit = type.getCompilationUnit();
-		List<String> imports = new ArrayList<>();
-		if (unit != null) {
-			for (IImportDeclaration declaration : unit.getImports()) {
-				if (!Flags.isStatic(declaration.getFlags())) {
-					imports.add(declaration.getElementName());
-				}
-			}
-		}
+		return detectKind(type, new TestFrameworkDetector());
+	}
 
-		Set<LaunchConfigurationKind> annotationKinds = new LinkedHashSet<>();
-		for (IAnnotation annotation : type.getAnnotations()) {
-			addAnnotationKind(type, annotation, imports, annotationKinds);
-		}
-		for (IMethod method : type.getMethods()) {
-			for (IAnnotation annotation : method.getAnnotations()) {
-				addAnnotationKind(type, annotation, imports, annotationKinds);
-			}
+	LaunchConfigurationKind detectKind(IType type, TestFrameworkDetector detector) throws CoreException {
+		Set<LaunchConfigurationKind> annotationKinds = detector.annotationFrameworks(type);
+		if (annotationKinds.isEmpty()) {
+			annotationKinds = detector.inheritedFrameworks(type);
 		}
 		if (annotationKinds.size() == 1) {
 			return annotationKinds.iterator().next();
@@ -101,13 +97,15 @@ final class JavaLaunchTargetResolver {
 		}
 
 		Set<LaunchConfigurationKind> importKinds = new LinkedHashSet<>();
-		for (String importedType : imports) {
-			LaunchConfigurationKind kind = frameworkKind(importedType);
-			if (kind != null) {
-				importKinds.add(kind);
+		ICompilationUnit unit = type.getCompilationUnit();
+		if (unit != null && looksLikeTest(type)) {
+			for (IImportDeclaration declaration : unit.getImports()) {
+				LaunchConfigurationKind kind = Flags.isStatic(declaration.getFlags()) ? null
+						: TestFrameworkDetector.frameworkKind(declaration.getElementName());
+				if (kind != null) {
+					importKinds.add(kind);
+				}
 			}
-		}
-		if (looksLikeTest(type)) {
 			if (importKinds.size() == 1) {
 				return importKinds.iterator().next();
 			}
@@ -132,63 +130,17 @@ final class JavaLaunchTargetResolver {
 		return false;
 	}
 
-	private void addAnnotationKind(IType type, IAnnotation annotation, List<String> imports,
-			Set<LaunchConfigurationKind> kinds) throws CoreException {
-		String annotationName = annotation.getElementName();
-		LaunchConfigurationKind directKind = frameworkKind(annotationName);
-		if (directKind != null) {
-			kinds.add(directKind);
-			return;
-		}
-		String simpleName = simpleName(annotationName);
-		for (String importedType : imports) {
-			String qualifiedCandidate = importedType.endsWith(".*")
-					? importedType.substring(0, importedType.length() - 1) + simpleName
-					: importedType;
-			if (simpleName(qualifiedCandidate).equals(simpleName)) {
-				LaunchConfigurationKind importedKind = frameworkKind(qualifiedCandidate);
-				if (importedKind != null) {
-					kinds.add(importedKind);
-				}
-			}
-		}
-		String[][] resolvedTypes = type.resolveType(annotationName);
-		if (resolvedTypes != null) {
-			for (String[] resolvedType : resolvedTypes) {
-				LaunchConfigurationKind resolvedKind = frameworkKind(resolvedType[0] + "." + resolvedType[1]);
-				if (resolvedKind != null) {
-					kinds.add(resolvedKind);
-				}
-			}
-		}
-	}
-
-	private LaunchConfigurationKind frameworkKind(String qualifiedName) {
-		if (qualifiedName.startsWith("org.junit.jupiter.")) {
-			return LaunchConfigurationKind.JUNIT5;
-		}
-		if (qualifiedName.startsWith("org.junit.") || qualifiedName.startsWith("junit.framework.")) {
-			return LaunchConfigurationKind.JUNIT4;
-		}
-		if (qualifiedName.startsWith("org.testng.")) {
-			return LaunchConfigurationKind.TESTNG;
-		}
-		return null;
-	}
-
+	/** Named like a test class, or declaring a method named like a JUnit 3 test (test, testX, test_x). */
 	private boolean looksLikeTest(IType type) throws CoreException {
 		String typeName = type.getElementName();
-		if (typeName.endsWith("Test") || typeName.endsWith("Tests")) {
+		if (typeName.endsWith("Test") || typeName.endsWith("Tests") || typeName.endsWith("TestCase")
+				|| typeName.endsWith("IT")) {
 			return true;
 		}
 		for (IMethod method : type.getMethods()) {
-			if (method.getElementName().startsWith("test")) {
+			String name = method.getElementName();
+			if (name.equals("test") || (name.startsWith("test") && !Character.isLowerCase(name.charAt(4)))) {
 				return true;
-			}
-			for (IAnnotation annotation : method.getAnnotations()) {
-				if (simpleName(annotation.getElementName()).contains("Test")) {
-					return true;
-				}
 			}
 		}
 		return false;
@@ -223,6 +175,29 @@ final class JavaLaunchTargetResolver {
 		return projects;
 	}
 
+	private static List<IType> searchSourceTypes(List<IJavaProject> projects, String className)
+			throws CoreException {
+		int dot = className.lastIndexOf('.');
+		char[] packageName = dot < 0 ? null : className.substring(0, dot).toCharArray();
+		char[] typeName = className.substring(dot + 1).toCharArray();
+		IJavaSearchScope scope = SearchEngine.createJavaSearchScope(projects.toArray(IJavaElement[]::new),
+				IJavaSearchScope.SOURCES);
+		List<IType> types = new ArrayList<>();
+		new SearchEngine().searchAllTypeNames(packageName, SearchPattern.R_EXACT_MATCH | SearchPattern.R_CASE_SENSITIVE,
+				typeName, SearchPattern.R_EXACT_MATCH | SearchPattern.R_CASE_SENSITIVE, IJavaSearchConstants.TYPE,
+				scope, new TypeNameMatchRequestor() {
+					@Override
+					public void acceptTypeNameMatch(TypeNameMatch match) {
+						IType type = match.getType();
+						if (type != null && type.exists() && !type.isBinary()
+								&& projects.contains(type.getJavaProject())) {
+							types.add(type);
+						}
+					}
+				}, IJavaSearchConstants.WAIT_UNTIL_READY_TO_SEARCH, new NullProgressMonitor());
+		return types;
+	}
+
 	private boolean isUsableMatch(IType type, boolean requireMain) throws CoreException {
 		return type != null && (!requireMain || hasMainMethod(type));
 	}
@@ -230,11 +205,6 @@ final class JavaLaunchTargetResolver {
 	private boolean matchesTypeName(IType type, String requestedName) {
 		return requestedName.equals(type.getElementName())
 				|| requestedName.equals(type.getFullyQualifiedName('.'));
-	}
-
-	private String simpleName(String qualifiedName) {
-		int separator = qualifiedName.lastIndexOf('.');
-		return separator < 0 ? qualifiedName : qualifiedName.substring(separator + 1);
 	}
 
 	private boolean isBlank(String value) {

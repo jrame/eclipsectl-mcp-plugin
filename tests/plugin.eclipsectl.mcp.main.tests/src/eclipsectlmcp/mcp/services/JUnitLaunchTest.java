@@ -2,8 +2,6 @@ package eclipsectlmcp.mcp.services;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -11,26 +9,11 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-import org.eclipse.core.resources.IContainer;
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IFolder;
-import org.eclipse.core.resources.IMarker;
-import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IProjectDescription;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IncrementalProjectBuilder;
-import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
-import org.eclipse.debug.core.ILaunchConfiguration;
-import org.eclipse.debug.core.ILaunchManager;
-import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.junit.JUnitCore;
-import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
-import org.eclipse.jdt.launching.JavaRuntime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -47,7 +30,7 @@ public class JUnitLaunchTest {
     private static final Pattern EXECUTED = Pattern.compile("^  (\\S+)#(\\S+) \\[(\\w+)\\] - ", Pattern.MULTILINE);
     private static final Pattern LAUNCH_ID = Pattern.compile("\\ALaunch ID: (\\S+)\\n");
 
-    private final List<IProject> projects = new ArrayList<>();
+    private final JavaTestProjects projects = new JavaTestProjects();
     private final UnitTestService service = Activator.getDefault().make(UnitTestService.class);
 
     private static final String CALC_TEST = """
@@ -81,30 +64,7 @@ public class JUnitLaunchTest {
             """;
 
     @AfterEach void cleanup() throws Exception {
-        ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
-        for (ILaunch launch : manager.getLaunches()) {
-            ILaunchConfiguration config = launch.getLaunchConfiguration();
-            if (config == null || !config.exists() || !config.getName().startsWith(JUnitLaunchConfigurations.NAME_PREFIX)) {
-                continue;
-            }
-            String projectName = config.getAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, "");
-            if (projects.stream().anyMatch(p -> p.getName().equals(projectName))) {
-                // The runner reports its results before its JVM releases the project directory on Windows.
-                for (int i = 0; i < 50 && !launch.isTerminated(); i++) {
-                    Thread.sleep(100);
-                }
-                if (launch.canTerminate()) {
-                    launch.terminate();
-                }
-                manager.removeLaunch(launch);
-                config.delete();
-            }
-        }
-        for (IProject project : projects.reversed()) {
-            if (project.exists()) {
-                project.delete(true, true, null);
-            }
-        }
+        projects.dispose();
     }
 
     @Test void classRunExecutesEveryMethodAndCountsTheFailure() throws Exception {
@@ -216,46 +176,87 @@ public class JUnitLaunchTest {
         assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(project));
     }
 
-    /** Creates, builds and tracks a Java project with the given source folders and files. */
-    private String project(IPath junitContainer, String sourceFolders, Map<String, String> files) throws Exception {
-        String name = "JUnitLaunch_" + UUID.randomUUID().toString().replace("-", "");
-        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(name);
-        projects.add(project);
-        project.create(null);
-        project.open(null);
-        IProjectDescription description = project.getDescription();
-        description.setNatureIds(new String[] { JavaCore.NATURE_ID });
-        project.setDescription(description, null);
-        IJavaProject java = JavaCore.create(project);
-        List<IClasspathEntry> entries = new ArrayList<>();
-        for (String folder : sourceFolders.split(",")) {
-            folders(project.getFolder(folder));
-            entries.add(JavaCore.newSourceEntry(project.getFolder(folder).getFullPath()));
-        }
-        entries.add(JavaRuntime.getDefaultJREContainerEntry());
-        entries.add(JavaCore.newContainerEntry(junitContainer));
-        java.setRawClasspath(entries.toArray(IClasspathEntry[]::new), project.getFullPath().append("bin"), null);
-        Map<String, String> options = java.getOptions(false);
-        JavaCore.setComplianceOptions("21", options);
-        java.setOptions(options);
-        for (var file : files.entrySet()) {
-            IFile target = project.getFile(file.getKey());
-            folders(target.getParent());
-            target.create(new ByteArrayInputStream(file.getValue().getBytes(StandardCharsets.UTF_8)), true, null);
-        }
-        project.build(IncrementalProjectBuilder.FULL_BUILD, null);
-        for (IMarker marker : project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE)) {
-            assertNotEquals(IMarker.SEVERITY_ERROR, marker.getAttribute(IMarker.SEVERITY, 0),
-                    marker.getAttribute(IMarker.MESSAGE, ""));
-        }
-        return name;
+    private static final String LEGACY_TEST = """
+            package legacy;
+            import org.junit.Test;
+            import static org.junit.Assert.*;
+            public class LegacyTest {
+                @Test public void one() { assertEquals(1, 1); }
+                @Test public void broken() { fail("junit4 failure marker"); }
+            }
+            """;
+
+    @Test void workspaceRunAddsTypedCountersOnceAndSkipsProjectsWithoutTests() throws Exception {
+        IJavaProject calc = projects.create("src", Map.of("src/calc/CalcTest.java", CALC_TEST),
+                JUnitCore.JUNIT5_CONTAINER_PATH);
+        IJavaProject legacy = projects.create("src", Map.of("src/legacy/LegacyTest.java", LEGACY_TEST),
+                JUnitCore.JUNIT4_CONTAINER_PATH);
+        IJavaProject plain = projects.create("src", Map.of("src/app/App.java", "package app; public class App { }"));
+        String output = run(() -> service.runProjects(List.of(calc, legacy, plain), 60));
+        assertTrue(output.startsWith("Running tests in 3 Java projects:\n\n=== Project: " + calc.getElementName()
+                + " ===\nLaunch ID: "), output);
+        assertEquals("""
+                === Overall Summary ===
+                Total tests: 5
+                Passed: 3
+                Failed: 2
+                Errors: 0
+                Skipped: 0
+                Runs counted: 2 of 2
+                Projects without tests to run:
+                  - %s: no JUnit or TestNG library on the classpath.
+                """.formatted(plain.getElementName()), output.substring(output.indexOf("=== Overall Summary ===")));
+        assertEquals(List.of("calc.CalcTest#alsoPasses", "calc.CalcTest#fails", "calc.CalcTest#passes",
+                "legacy.LegacyTest#broken", "legacy.LegacyTest#one"), executed(output));
     }
 
-    private static void folders(IContainer container) throws Exception {
-        if (container instanceof IFolder folder && !folder.exists()) {
-            folders(folder.getParent());
-            folder.create(true, true, null);
-        }
+    @Test void aProjectWithoutTestFrameworkIsAnExplicitError() throws Exception {
+        IJavaProject plain = projects.create("src", Map.of("src/app/App.java", "package app; public class App { }"));
+        var result = ToolExecution.capture(() -> service.runAllTests(plain.getElementName(), 30));
+        assertTrue(result.isError(), String.valueOf(result.value()));
+        assertEquals("Error: No tests run in project '" + plain.getElementName()
+                + "': no JUnit or TestNG library on the classpath.", result.value());
+    }
+
+    @Test void aRunEndedByItsJvmIsStoppedAndReportsTheTestsThatRan() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/stop/ExitTest.java", """
+                package stop;
+                import org.junit.jupiter.api.MethodOrderer;
+                import org.junit.jupiter.api.Test;
+                import org.junit.jupiter.api.TestMethodOrder;
+                @TestMethodOrder(MethodOrderer.MethodName.class)
+                public class ExitTest {
+                    @Test void a_passes() { }
+                    @Test void b_exits() { System.exit(3); }
+                    @Test void c_neverRuns() { }
+                }
+                """));
+        var result = ToolExecution.capture(() -> service.runClassTests(name, "ExitTest", 60));
+        String output = String.valueOf(result.value());
+        assertTrue(result.isError(), output);
+        launchId(output);
+        assertTrue(output.contains("Status: STOPPED - "), output);
+        assertTrue(output.contains("stop.ExitTest#a_passes [OK]"), output);
+        assertFalse(output.contains("c_neverRuns [OK]"), output);
+    }
+
+    @Test void aTimeoutIsAnErrorThatKeepsTheLaunchId() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/slow/SlowTest.java", """
+                package slow;
+                public class SlowTest {
+                    @org.junit.jupiter.api.Test void sleeps() throws Exception { Thread.sleep(120_000); }
+                }
+                """));
+        var result = ToolExecution.capture(() -> service.runClassTests(name, "SlowTest", 3));
+        String output = String.valueOf(result.value());
+        assertTrue(result.isError(), output);
+        assertTrue(output.startsWith("Error: Test execution timed out after 3 seconds.\nLaunch ID: "), output);
+        assertTrue(output.contains("The launch is still running"), output);
+    }
+
+    /** Creates, builds and tracks a Java project with the given source folders and files. */
+    private String project(IPath junitContainer, String sourceFolders, Map<String, String> files) throws Exception {
+        return projects.create(sourceFolders, files, junitContainer).getElementName();
     }
 
     private static String run(java.util.concurrent.Callable<String> action) throws Exception {
@@ -270,13 +271,19 @@ public class JUnitLaunchTest {
                 + ", Errors: 0, Skipped: 0"), output);
     }
 
-    /** The class#method of each executed test, sorted, nested classes written Outer.Inner. */
+    /**
+     * The class#method of each executed test, read from every "All Tests" section (one per launch), sorted,
+     * nested classes written Outer.Inner.
+     */
     private static List<String> executed(String output) {
         List<String> names = new ArrayList<>();
-        Matcher matcher = EXECUTED.matcher(output.substring(output.indexOf("All Tests:")));
-        while (matcher.find()) {
-            // The runner reports a nested class as Outer$Inner or Outer.Inner depending on the launch.
-            names.add(matcher.group(1).replace('$', '.') + "#" + matcher.group(2));
+        for (int start = output.indexOf("All Tests:"); start >= 0; start = output.indexOf("All Tests:", start + 1)) {
+            int end = output.indexOf("\n=== ", start);
+            Matcher matcher = EXECUTED.matcher(output.substring(start, end < 0 ? output.length() : end));
+            while (matcher.find()) {
+                // The runner reports a nested class as Outer$Inner or Outer.Inner depending on the launch.
+                names.add(matcher.group(1).replace('$', '.') + "#" + matcher.group(2));
+            }
         }
         return names.stream().sorted().toList();
     }

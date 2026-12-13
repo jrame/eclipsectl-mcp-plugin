@@ -57,6 +57,16 @@ public class TestNgDependenciesTest {
         source("Regex", IMPORT + "public class Regex { @Test(dependsOnGroups = \"ini.*\") public void r() {} }\n");
         source("Other", IMPORT + "public class Other { @Test(groups = \"other\") public void o() {} }\n");
         source("Missing", IMPORT + "public class Missing { @Test(dependsOnGroups = \"nope\") public void m() {} }\n");
+        source("Base", IMPORT + "public abstract class Base {\n"
+                + "  @Test(groups = \"base\") public void baseCheck() {}\n  public void helper() {}\n}\n");
+        source("Child", "public class Child extends Base { }\n");
+        source("GrandChild", "public class GrandChild extends Child { @Override public void baseCheck() {} }\n");
+        source("NeedsBase", IMPORT + "public class NeedsBase { @Test(dependsOnGroups = \"base\") public void n() {} }\n");
+        source("UsesInherited", IMPORT + "public class UsesInherited extends Base {\n"
+                + "  @Test(dependsOnMethods = \"baseCheck\") public void after() {}\n}\n");
+        source("ClassLevel", IMPORT + "@Test(groups = \"cls\")\npublic class ClassLevel {\n"
+                + "  public void pub() {}\n  private void priv() {}\n}\n");
+        source("NeedsCls", IMPORT + "public class NeedsCls { @Test(dependsOnGroups = \"cls\") public void d() {} }\n");
         project.refreshLocal(IResource.DEPTH_INFINITE, null);
         javaProject = JavaCore.create(project);
     }
@@ -100,5 +110,22 @@ public class TestNgDependenciesTest {
         var missing = TestNgDependencies.forClasses(javaProject, List.of(type("Missing")));
         assertEquals(Set.of("Missing"), byName(missing).keySet());
         assertTrue(missing.warnings().stream().anyMatch(w -> w.contains("'nope'")), missing.warnings().toString());
+    }
+
+    @Test void inheritedMethodsBelongToConcreteSubclassesOnly() throws Exception {
+        var selection = TestNgDependencies.forClasses(javaProject, List.of(type("NeedsBase")));
+        // Base is abstract: its group is provided by the subclasses that inherit baseCheck. GrandChild
+        // overrides it without annotation, so it is not a TestNG test there.
+        assertEquals(Set.of("NeedsBase", "Child", "UsesInherited"), byName(selection).keySet(), selection.toString());
+        assertTrue(selection.warnings().isEmpty(), selection.warnings().toString());
+
+        var method = TestNgDependencies.forMethod(javaProject, type("UsesInherited"), "after");
+        assertEquals(Map.of("UsesInherited", Set.of("after", "baseCheck")), byName(method));
+        assertTrue(method.warnings().isEmpty(), method.warnings().toString());
+    }
+
+    @Test void classLevelGroupsOnlyCoverPublicMethods() throws Exception {
+        var selection = TestNgDependencies.forMethod(javaProject, type("NeedsCls"), "d");
+        assertEquals(Map.of("NeedsCls", Set.of("d"), "ClassLevel", Set.of("pub")), byName(selection));
     }
 }

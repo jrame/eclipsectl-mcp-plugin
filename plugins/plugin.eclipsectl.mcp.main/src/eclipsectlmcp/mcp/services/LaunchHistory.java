@@ -6,9 +6,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
+import org.eclipse.debug.core.DebugException;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.debug.core.ILaunchesListener;
+import org.eclipse.debug.core.model.IProcess;
 
 /** Tracks recent executions even when Eclipse clears terminated launches from the Debug view. */
 public final class LaunchHistory implements ILaunchesListener {
@@ -45,6 +47,19 @@ public final class LaunchHistory implements ILaunchesListener {
 
 	static String idLine(ILaunch launch) {
 		return "Launch ID: " + id(launch) + "\n";
+	}
+
+	/** One "Exit code: n" line per process of a terminated launch. */
+	static String exitCodes(ILaunch launch) {
+		StringBuilder sb = new StringBuilder();
+		for (IProcess process : launch.getProcesses()) {
+			try {
+				sb.append("Exit code: ").append(process.getExitValue()).append('\n');
+			} catch (DebugException e) {
+				sb.append("Exit code: unavailable\n");
+			}
+		}
+		return sb.toString();
 	}
 
 	static String name(ILaunch launch) {

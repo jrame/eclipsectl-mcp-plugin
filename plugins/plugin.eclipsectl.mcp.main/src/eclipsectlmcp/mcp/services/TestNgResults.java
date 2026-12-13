@@ -12,7 +12,12 @@ import org.eclipse.ui.PlatformUI;
 /** Optional adapter for the native TestNG Eclipse result model; no console parsing. */
 final class TestNgResults {
 
-	record Counts(long run, long failed, long skipped, boolean complete) { }
+	/** {@code passed} is {@code null} when the TestNG model does not expose it. */
+	record Counts(long run, long failed, long skipped, boolean complete, Long passed) {
+		Counts(long run, long failed, long skipped, boolean complete) {
+			this(run, failed, skipped, complete, null);
+		}
+	}
 
 	private TestNgResults() { }
 
@@ -75,6 +80,15 @@ final class TestNgResults {
 			throw new IllegalStateException("Invalid TestNG counter");
 		}
 		return value;
+	}
+
+	/** A counter that only some TestNG versions expose; never derived from the other counters. */
+	private static Long optionalCount(Object run, String method) {
+		try {
+			return count(run, method);
+		} catch (ReflectiveOperationException | RuntimeException e) {
+			return null;
+		}
 	}
 
 	private static Object invoke(Object target, String method) throws ReflectiveOperationException {
