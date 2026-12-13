@@ -56,9 +56,10 @@ public class EclipseRunService {
     private String listAllConfigurations() {
         try {
             ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-            ILaunchConfiguration[] configurations = launchManager.getLaunchConfigurations();
+            List<ILaunchConfiguration> configurations =
+                    TemporaryLaunchConfigurations.visible(launchManager.getLaunchConfigurations());
 
-            if (configurations.length == 0) {
+            if (configurations.isEmpty()) {
                 return "No launch configurations found in the workspace.";
             }
 
@@ -122,8 +123,9 @@ public class EclipseRunService {
             ILaunch[] launchHolder = new ILaunch[1];
             sync.syncExec(() -> {
                 try {
-                    launchHolder[0] = config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor());
-                } catch (CoreException e) {
+                    launchHolder[0] = launchLogService.capture(configurationName, "run",
+                            () -> config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor()));
+                } catch (Exception e) {
                     logger.error("Error launching configuration: " + configurationName, e);
                 }
             });
@@ -142,7 +144,7 @@ public class EclipseRunService {
                 if (result != null) {
                     return "Launch '" + configurationName + "' completed (run mode).\n" +
                            launchIdLine + "Log: " + logPath + "\n" +
-                           "Exit code: " + result.getExitCode() + "\n" +
+                           "Exit code: " + result.getExitCodeText() + "\n" +
                            "Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
                 } else {
                     return "Launch '" + configurationName + "' timed out after 120s (run mode).\n" +
@@ -170,8 +172,9 @@ public class EclipseRunService {
      */
     private ILaunchConfiguration findLaunchConfiguration(String configurationName) throws CoreException {
         ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-        ILaunchConfiguration[] configurations = launchManager.getLaunchConfigurations();
-        return findLaunchConfiguration(configurationName, configurations);
+        // Temporary test configurations are not offered: they would also make partial names ambiguous.
+        return findLaunchConfiguration(configurationName, TemporaryLaunchConfigurations.visible(
+                launchManager.getLaunchConfigurations()).toArray(ILaunchConfiguration[]::new));
     }
 
     static ILaunchConfiguration findLaunchConfiguration(String configurationName,

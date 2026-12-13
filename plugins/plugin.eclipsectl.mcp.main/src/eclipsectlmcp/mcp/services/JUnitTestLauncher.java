@@ -18,7 +18,8 @@ import eclipsectlmcp.tools.UISynchronizeCallable;
 
 /**
  * Launches the JUnit tests of a project, package, class or method and waits for the session of that
- * launch. The launch is identified by its configuration, which is created for this run only.
+ * launch. The launch is identified by its configuration, which is created for this run only and deleted
+ * once the launch has terminated.
  */
 @SuppressWarnings("restriction")
 final class JUnitTestLauncher {
@@ -58,6 +59,8 @@ final class JUnitTestLauncher {
             return await(launch, finished, timeout);
         } finally {
             JUnitCore.removeTestRunListener(listener);
+            // Deleted now, or once the launch terminates if it is still running (timeout, interruption).
+            TemporaryLaunchConfigurations.getInstance().release(configuration);
         }
     }
 

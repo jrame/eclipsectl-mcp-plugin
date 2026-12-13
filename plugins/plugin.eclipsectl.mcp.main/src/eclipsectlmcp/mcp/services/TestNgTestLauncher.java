@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
 import org.eclipse.core.runtime.CoreException;
@@ -44,7 +43,7 @@ final class TestNgTestLauncher {
                     "Error: TestNG launch configuration type is not available. "
                             + "Install the TestNG Eclipse plugin and restart Eclipse.");
         }
-        ILaunchConfigurationWorkingCopy copy = type.newInstance(null, JUnitLaunchConfigurations.NAME_PREFIX + UUID.randomUUID());
+        ILaunchConfigurationWorkingCopy copy = type.newInstance(null, TemporaryLaunchConfigurations.newName());
         copy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, project.getElementName());
         copy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, "org.testng.remote.RemoteTestNG");
         copy.setAttribute(PREFIX + "CLASS_TEST_LIST", selection.classNames());
@@ -62,8 +61,18 @@ final class TestNgTestLauncher {
             copy.setAttribute(PREFIX + "TYPE", TYPE_CLASS);
         }
         copy.setAttribute(PREFIX + "LOG_LEVEL", "2");
+        TemporaryLaunchConfigurations.mark(copy);
         ILaunchConfiguration configuration = copy.doSave();
+        try {
+            return launch(uiSync, configuration, selection, mode, timeout);
+        } finally {
+            // Deleted now, or once the launch terminates if it is still running (timeout, interruption).
+            TemporaryLaunchConfigurations.getInstance().release(configuration);
+        }
+    }
 
+    private static TestRunReport launch(UISynchronizeCallable uiSync, ILaunchConfiguration configuration,
+            TestNgDependencies.Selection selection, String mode, int timeout) {
         ILaunch launch = uiSync.syncCall(() -> configuration.launch(mode, new NullProgressMonitor()));
         if (launch == null) {
             return TestRunReport.problem(FRAMEWORK, TestRunReport.Status.NOT_STARTED, "",

@@ -1,7 +1,5 @@
 package eclipsectlmcp.mcp.services;
 
-import java.util.UUID;
-
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
@@ -16,9 +14,6 @@ import org.eclipse.jdt.junit.launcher.JUnitLaunchShortcut;
  */
 final class JUnitLaunchConfigurations extends JUnitLaunchShortcut {
 
-    /** Name prefix of the configurations created by the test tools. */
-    static final String NAME_PREFIX = "UnitTestService-";
-
     /** Test kind attribute and loader ids: the JUnit plug-in has no public constants for them. */
     static final String TEST_KIND_ATTRIBUTE = "org.eclipse.jdt.junit.TEST_KIND";
     static final String JUNIT4_TEST_KIND = "org.eclipse.jdt.junit.loader.junit4";
@@ -28,8 +23,8 @@ final class JUnitLaunchConfigurations extends JUnitLaunchShortcut {
     }
 
     /**
-     * Creates and saves a configuration running {@code element}: a Java project, a package fragment,
-     * a type or a method.
+     * Creates and saves a temporary configuration running {@code element}: a Java project, a package
+     * fragment, a type or a method. Release it with {@link TemporaryLaunchConfigurations#release}.
      *
      * @param kind JUnit 4 or JUnit 5 to force the runner; {@code null} keeps Eclipse's detection from
      *            the project classpath
@@ -43,11 +38,12 @@ final class JUnitLaunchConfigurations extends JUnitLaunchShortcut {
         } else if (kind != null) {
             throw new IllegalArgumentException("Error: " + kind.displayName() + " is not a JUnit test kind.");
         }
+        TemporaryLaunchConfigurations.mark(copy);
         return copy.doSave();
     }
 
     @Override
     protected String suggestLaunchConfigurationName(IJavaElement element, String fullTestName) {
-        return NAME_PREFIX + UUID.randomUUID();
+        return TemporaryLaunchConfigurations.newName();
     }
 }

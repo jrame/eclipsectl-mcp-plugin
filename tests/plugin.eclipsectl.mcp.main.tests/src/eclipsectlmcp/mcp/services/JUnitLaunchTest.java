@@ -6,15 +6,20 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
+import org.eclipse.debug.core.ILaunchConfiguration;
+import org.eclipse.debug.core.ILaunchListener;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.junit.JUnitCore;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
@@ -32,6 +37,26 @@ public class JUnitLaunchTest {
 
     private final JavaTestProjects projects = new JavaTestProjects();
     private final UnitTestService service = Activator.getDefault().make(UnitTestService.class);
+    /** The configuration of each launch, recorded when added: temporary configurations are deleted after the run. */
+    private final Map<ILaunch, ILaunchConfiguration> configurations = new ConcurrentHashMap<>();
+    private final Map<ILaunch, String> testKinds = new ConcurrentHashMap<>();
+    private final Map<ILaunch, Boolean> temporary = new ConcurrentHashMap<>();
+    private final ILaunchListener recorder = new ILaunchListener() {
+        @Override public void launchAdded(ILaunch launch) {
+            ILaunchConfiguration configuration = launch.getLaunchConfiguration();
+            if (configuration != null) {
+                configurations.put(launch, configuration);
+                temporary.put(launch, TemporaryLaunchConfigurations.isTemporary(configuration));
+                try {
+                    testKinds.put(launch, configuration.getAttribute(JUnitLaunchConfigurations.TEST_KIND_ATTRIBUTE, ""));
+                } catch (CoreException e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+        @Override public void launchChanged(ILaunch launch) { }
+        @Override public void launchRemoved(ILaunch launch) { }
+    };
 
     private static final String CALC_TEST = """
             package calc;
@@ -63,7 +88,12 @@ public class JUnitLaunchTest {
             }
             """;
 
+    @BeforeEach void record() {
+        DebugPlugin.getDefault().getLaunchManager().addLaunchListener(recorder);
+    }
+
     @AfterEach void cleanup() throws Exception {
+        DebugPlugin.getDefault().getLaunchManager().removeLaunchListener(recorder);
         projects.dispose();
     }
 
@@ -254,6 +284,66 @@ public class JUnitLaunchTest {
         assertTrue(output.contains("The launch is still running"), output);
     }
 
+    @Test void successiveRunsDeleteTheirTemporaryConfigurationsAndKeepTheirHistory() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
+        List<String> outputs = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            outputs.add(run(() -> service.runTestMethod(name, "calc.CalcTest", "passes", 60)));
+        }
+        outputs.add(run(() -> service.runClassTests(name, "CalcTest", 60)));
+        for (String output : outputs) {
+            ILaunch launch = launch(launchId(output));
+            ILaunchConfiguration configuration = configurations.get(launch);
+            assertTrue(temporary.get(launch), configuration.getName());
+            awaitDeleted(configuration);
+            assertEquals(configuration.getName(), LaunchHistory.name(launch));
+            assertTrue(LaunchTestSummary.describe(launch).startsWith("\nTests (JUnit): run: "),
+                    LaunchTestSummary.describe(launch));
+        }
+        assertEquals(4, outputs.stream().map(JUnitLaunchTest::launchId).distinct().count());
+        String details = new JUnitSessionService().getTestSession(launchId(outputs.get(3)), null);
+        assertTrue(details.contains("intentional failure marker"), details);
+    }
+
+    @Test void aTimedOutRunKeepsItsConfigurationUntilTheLaunchIsTerminated() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/slow/SlowTest.java", """
+                package slow;
+                public class SlowTest {
+                    @org.junit.jupiter.api.Test void sleeps() throws Exception { Thread.sleep(120_000); }
+                }
+                """));
+        String output = String.valueOf(ToolExecution.capture(() -> service.runClassTests(name, "SlowTest", 3)).value());
+        Matcher id = Pattern.compile("^Launch ID: (\\S+)$", Pattern.MULTILINE).matcher(output);
+        assertTrue(id.find(), output);
+        ILaunch launch = launch(id.group(1));
+        assertTrue(temporary.get(launch), output);
+        ILaunchConfiguration configuration = configurations.get(launch);
+        assertFalse(launch.isTerminated(), output);
+        assertTrue(configuration.exists(), "The running launch keeps its configuration");
+
+        launch.terminate();
+
+        awaitDeleted(configuration);
+        assertEquals(configuration.getName(), LaunchHistory.name(launch));
+    }
+
+    private static void awaitDeleted(ILaunchConfiguration configuration) throws Exception {
+        for (int i = 0; i < 200 && configuration.exists(); i++) {
+            TemporaryLaunchConfigurations.getInstance().awaitCleanup();
+            Thread.sleep(50);
+        }
+        assertFalse(configuration.exists(), configuration.getName() + " is deleted");
+    }
+
+    private static ILaunch launch(String id) {
+        for (ILaunch launch : LaunchHistory.getInstance().launches(DebugPlugin.getDefault().getLaunchManager().getLaunches())) {
+            if (id.equals(LaunchHistory.id(launch))) {
+                return launch;
+            }
+        }
+        throw new AssertionError("No launch for " + id);
+    }
+
     /** Creates, builds and tracks a Java project with the given source folders and files. */
     private String project(IPath junitContainer, String sourceFolders, Map<String, String> files) throws Exception {
         return projects.create(sourceFolders, files, junitContainer).getElementName();
@@ -296,13 +386,7 @@ public class JUnitLaunchTest {
     }
 
     /** The test kind of the configuration behind the launch reported in {@code output}. */
-    private static String testKind(String output) throws Exception {
-        String id = launchId(output);
-        for (ILaunch launch : DebugPlugin.getDefault().getLaunchManager().getLaunches()) {
-            if (id.equals(LaunchHistory.id(launch))) {
-                return launch.getLaunchConfiguration().getAttribute(JUnitLaunchConfigurations.TEST_KIND_ATTRIBUTE, "");
-            }
-        }
-        throw new AssertionError("No launch for " + id);
+    private String testKind(String output) {
+        return testKinds.get(launch(launchId(output)));
     }
 }

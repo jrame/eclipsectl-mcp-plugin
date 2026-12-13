@@ -12,6 +12,8 @@ import org.osgi.framework.BundleContext;
 
 import eclipsectlmcp.mcp.ToolThreadPool;
 import eclipsectlmcp.mcp.services.LaunchHistory;
+import eclipsectlmcp.mcp.services.LaunchLogRegistry;
+import eclipsectlmcp.mcp.services.TemporaryLaunchConfigurations;
 import eclipsectlmcp.preferences.mcp.McpHttpServerPreferencePresenter;
 import eclipsectlmcp.preferences.mcp.McpServerPreferencePresenter;
 import eclipsectlmcp.preferences.tmux.TmuxPreferencePresenter;
@@ -28,12 +30,16 @@ public class Activator extends AbstractUIPlugin
         plugin = this;
         launchManager = DebugPlugin.getDefault().getLaunchManager();
         LaunchHistory.getInstance().start(launchManager);
+        TemporaryLaunchConfigurations.getInstance().start();
     }
 
     @Override
     public void stop(BundleContext context) throws Exception
     {
         ToolThreadPool.shutdown();
+        // Close the launch logs, then delete the temporary test configurations no running launch uses.
+        LaunchLogRegistry.getInstance().shutdown();
+        TemporaryLaunchConfigurations.getInstance().stop();
         LaunchHistory.getInstance().stop(launchManager);
         plugin = null;
         super.stop(context);

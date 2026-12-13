@@ -61,7 +61,8 @@ public class CoverageService {
 			}
 
 			try (CoverageExport export = waitForCompletion ? captureCoverageExport() : null) {
-				ILaunch launch = uiSync.syncCall(() -> launchCoverageConfiguration(configName));
+				ILaunch launch = uiSync.syncCall(() -> launchLogService.capture(configName, "coverage",
+						() -> launchCoverageConfiguration(configName)));
 				if (launch == null) {
 					return ToolExecution.error("Error: Launch configuration '" + configName + "' not found. "
 							+ "Use listDebugConfigurations to see available configurations.");
@@ -76,7 +77,7 @@ public class CoverageService {
 					if (result != null) {
 						String summary = "Launch '" + configName + "' completed (coverage mode).\n" +
 								launchIdLine + "Log: " + logPath + "\n" +
-								"Exit code: " + result.getExitCode() + "\n" +
+								"Exit code: " + result.getExitCodeText() + "\n" +
 								"Duration: " + result.getDurationFormatted() + "\n" +
 								"Use getCoverageReport or getClassCoverage to view results.";
 						try {

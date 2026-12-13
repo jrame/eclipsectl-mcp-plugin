@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.UUID;
 
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.debug.core.DebugException;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchManager;
@@ -17,6 +18,9 @@ public final class LaunchHistory implements ILaunchesListener {
 
 	static final int RECENT_LIMIT = 50;
 	static final String LOG_PATH = "eclipsectlmcp.launchLogPath";
+	/** Name and type of the configuration, kept when a temporary configuration is deleted after its run. */
+	static final String CONFIGURATION_NAME = "eclipsectlmcp.configurationName";
+	static final String CONFIGURATION_TYPE = "eclipsectlmcp.configurationType";
 	private static final String ID = "eclipsectlmcp.launchId";
 	private static final LaunchHistory HISTORY = new LaunchHistory();
 
@@ -64,12 +68,48 @@ public final class LaunchHistory implements ILaunchesListener {
 
 	static String name(ILaunch launch) {
 		var configuration = launch.getLaunchConfiguration();
-		return configuration == null ? "Unnamed launch" : configuration.getName();
+		if (configuration != null) {
+			return configuration.getName();
+		}
+		String remembered = launch.getAttribute(CONFIGURATION_NAME);
+		return remembered == null ? "Unnamed launch" : remembered;
+	}
+
+	/** The configuration type identifier, or {@code null} when it is unknown. */
+	static String typeId(ILaunch launch) {
+		var configuration = launch.getLaunchConfiguration();
+		if (configuration != null) {
+			try {
+				return configuration.getType().getIdentifier();
+			} catch (CoreException e) {
+				// Fall back to the remembered type.
+			}
+		}
+		return launch.getAttribute(CONFIGURATION_TYPE);
+	}
+
+	/** Records the configuration name and type on the launch, so they outlive the configuration. */
+	static void remember(ILaunch launch) {
+		var configuration = launch.getLaunchConfiguration();
+		if (configuration == null) {
+			return;
+		}
+		if (launch.getAttribute(CONFIGURATION_NAME) == null) {
+			launch.setAttribute(CONFIGURATION_NAME, configuration.getName());
+		}
+		if (launch.getAttribute(CONFIGURATION_TYPE) == null) {
+			try {
+				launch.setAttribute(CONFIGURATION_TYPE, configuration.getType().getIdentifier());
+			} catch (CoreException e) {
+				// The type stays unknown.
+			}
+		}
 	}
 
 	@Override
 	public synchronized void launchesAdded(ILaunch[] launches) {
 		for (ILaunch launch : launches) {
+			remember(launch);
 			recent.removeIf(previous -> previous == launch);
 			recent.addFirst(launch);
 			if (recent.size() > RECENT_LIMIT) {

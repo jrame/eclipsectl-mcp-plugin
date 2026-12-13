@@ -1,75 +1,67 @@
 package eclipsectlmcp.mcp.services;
 
-import java.io.File;
-import java.io.FileWriter;
 import java.io.IOException;
-import java.io.PrintWriter;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.ILog;
+import org.eclipse.debug.core.DebugException;
+import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.model.IProcess;
-import org.eclipse.debug.core.model.IStreamMonitor;
-import org.eclipse.debug.core.model.IStreamsProxy;
 import org.eclipse.e4.core.di.annotations.Creatable;
 
 import jakarta.inject.Inject;
 
 /**
- * Service that logs launch output (stdout/stderr) to files in a .logs/eclipsectl/ directory
- * at the workspace root. Supports both async and sync (wait-for-completion) modes.
+ * Logs launch output (stdout/stderr) to files in a .logs/eclipsectl/ directory at the workspace root and
+ * waits for launches to end. The logs themselves live in the shared {@link LaunchLogRegistry}, which is
+ * driven by Eclipse launch events and closed when the plug-in stops.
  */
 @Creatable
 public class LaunchLogService {
 
-	private static final long POLL_INTERVAL_MS = 500;
+	private static final long POLL_INTERVAL_MS = 200;
 
 	@Inject
 	private ILog logger;
 
-	private final Map<ILaunch, LogEntry> activeLaunches = new ConcurrentHashMap<>();
+	/**
+	 * Runs {@code launcher}, which launches a configuration on the current thread, so that the launch it
+	 * adds is logged from its first output. Call {@link #startLogging} with the returned launch afterwards.
+	 */
+	public <T> T capture(String configName, String mode, Callable<T> launcher) throws Exception {
+		return LaunchLogRegistry.getInstance().capture(configName, mode, getLogDirectory(), launcher);
+	}
 
 	/**
-	 * Start logging output from a launch to a file.
+	 * Start logging output from a launch to a file, or return the log file of a launch already captured.
 	 *
 	 * @param launch     The ILaunch to monitor
 	 * @param configName Name of the launch configuration
 	 * @param mode       Launch mode (run, debug, coverage)
-	 * @return Absolute path to the log file
+	 * @return Absolute path to the log file, or {@code null} if it could not be created
 	 */
 	public String startLogging(ILaunch launch, String configName, String mode) {
-		File logDir = getLogDirectory();
-		Instant startTime = Instant.now();
-		File logFile = null;
-
+		Path directory = getLogDirectory();
 		try {
-			logFile = createLogFile(logDir.toPath(), configName, startTime).toFile();
-			PrintWriter writer = new PrintWriter(new FileWriter(logFile, true), true);
-			launch.setAttribute(LaunchHistory.LOG_PATH, logFile.getAbsolutePath());
-
-			// Write header
-			writer.println("=== Launch: " + configName + " | Mode: " + mode
-					+ " | ID: " + LaunchHistory.id(launch) + " | Started: " + startTime + " ===");
-			writer.println();
-			writer.flush();
-
-			LogEntry entry = new LogEntry(writer, logFile, startTime, launch);
-			activeLaunches.put(launch, entry);
-
-			startTerminationWatcher(launch, entry, configName);
-
-			return logFile.getAbsolutePath();
-
-		} catch (IOException e) {
-			logger.error("Failed to create log file in " + logDir.getAbsolutePath()
-					+ (logFile != null ? ": " + logFile.getName() : ""), e);
+			return LaunchLogRegistry.getInstance().start(launch, configName, mode, directory).toString();
+		} catch (IOException | RuntimeException e) {
+			if (logger != null) {
+				logger.error("Failed to create launch log file in " + directory, e);
+			}
 			return null;
 		}
 	}
@@ -102,151 +94,49 @@ public class LaunchLogService {
 	}
 
 	/**
-	 * Wait for a launch to terminate, up to the given timeout.
+	 * Wait for a launch to end, up to the given timeout. A launch ends when all its processes and debug
+	 * targets terminated, when it is removed, or when it started no process within
+	 * {@link LaunchLogRegistry#NO_PROCESS_GRACE_MILLIS}.
 	 *
 	 * @param launch    The launch to wait for
 	 * @param timeoutMs Maximum wait time in milliseconds
-	 * @return A TerminationResult with exit code and duration, or null if timed out
+	 * @return A TerminationResult with exit code and duration, or null if timed out or interrupted
 	 */
 	public TerminationResult waitForTermination(ILaunch launch, long timeoutMs) {
-		long deadline = System.currentTimeMillis() + timeoutMs;
-
-		while (System.currentTimeMillis() < deadline) {
-			if (isTerminated(launch)) {
-				LogEntry entry = activeLaunches.get(launch);
-				Duration duration = entry != null
-						? Duration.between(entry.startTime, Instant.now())
-						: Duration.ZERO;
-				int exitCode = getExitCode(launch);
-				return new TerminationResult(exitCode, duration);
+		CompletableFuture<TerminationResult> result = LaunchLogRegistry.getInstance().result(launch);
+		try {
+			if (result != null) {
+				return result.get(Math.max(0, timeoutMs), TimeUnit.MILLISECONDS);
 			}
-			try {
-				Thread.sleep(POLL_INTERVAL_MS);
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				break;
-			}
-		}
-
-		// Timed out
-		return null;
-	}
-
-	private void attachStreamListeners(ILaunch launch, PrintWriter writer) throws InterruptedException {
-		// Wait briefly for processes to appear, even for launches that return before creating them.
-		for (int i = 0; i < 10 && launch.getProcesses().length == 0; i++) {
-			Thread.sleep(POLL_INTERVAL_MS);
-		}
-		for (IProcess process : launch.getProcesses()) {
-			attachToProcess(process, writer);
+			return pollTermination(launch, timeoutMs);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return null;
+		} catch (TimeoutException | CancellationException | ExecutionException e) {
+			return null;
 		}
 	}
 
-	private void attachToProcess(IProcess process, PrintWriter writer) {
-		IStreamsProxy proxy = process.getStreamsProxy();
-		if (proxy == null) {
-			return;
+	/** For a launch that is not logged, for instance because its log file could not be created. */
+	private static TerminationResult pollTermination(ILaunch launch, long timeoutMs) throws InterruptedException {
+		Instant start = Instant.now();
+		long begin = System.nanoTime();
+		long timeout = TimeUnit.MILLISECONDS.toNanos(Math.max(0, timeoutMs));
+		long grace = TimeUnit.MILLISECONDS.toNanos(LaunchLogRegistry.getInstance().noProcessGraceMillis());
+		while (true) {
+			long elapsed = System.nanoTime() - begin;
+			if (launch.isTerminated() || (!launch.hasChildren() && elapsed >= grace)) {
+				return TerminationResult.of(launch, start, Instant.now());
+			}
+			if (elapsed >= timeout) {
+				return null;
+			}
+			Thread.sleep(Math.min(POLL_INTERVAL_MS, Math.max(1, TimeUnit.NANOSECONDS.toMillis(timeout - elapsed))));
 		}
-
-		IStreamMonitor outMonitor = proxy.getOutputStreamMonitor();
-		IStreamMonitor errMonitor = proxy.getErrorStreamMonitor();
-
-		// Write any buffered content first
-		String bufferedOut = outMonitor.getContents();
-		if (bufferedOut != null && !bufferedOut.isEmpty()) {
-			synchronized (writer) {
-				writer.print(bufferedOut);
-				writer.flush();
-			}
-		}
-		String bufferedErr = errMonitor.getContents();
-		if (bufferedErr != null && !bufferedErr.isEmpty()) {
-			synchronized (writer) {
-				writer.print("[STDERR] " + bufferedErr);
-				writer.flush();
-			}
-		}
-
-		// Attach listeners for new output
-		outMonitor.addListener((text, monitor) -> {
-			synchronized (writer) {
-				writer.print(text);
-				writer.flush();
-			}
-		});
-
-		errMonitor.addListener((text, monitor) -> {
-			synchronized (writer) {
-				writer.print("[STDERR] " + text);
-				writer.flush();
-			}
-		});
 	}
 
-	private void startTerminationWatcher(ILaunch launch, LogEntry entry, String configName) {
-		Thread watcher = new Thread(() -> {
-			try {
-				// Copy buffered output before writing the footer, including for already terminated launches.
-				attachStreamListeners(launch, entry.writer);
-				while (!isTerminated(launch)) {
-					Thread.sleep(POLL_INTERVAL_MS);
-				}
-			} catch (InterruptedException e) {
-				Thread.currentThread().interrupt();
-				return;
-			}
-
-			// Write footer
-			Duration duration = Duration.between(entry.startTime, Instant.now());
-			int exitCode = getExitCode(launch);
-			String durationStr = formatDuration(duration);
-
-			synchronized (entry.writer) {
-				entry.writer.println();
-				entry.writer.println("=== Terminated | Exit code: " + exitCode
-						+ " | Duration: " + durationStr + " ===");
-				entry.writer.flush();
-				entry.writer.close();
-			}
-
-			activeLaunches.remove(launch);
-		}, "LaunchLog-Watcher-" + configName);
-		watcher.setDaemon(true);
-		watcher.start();
-	}
-
-	private boolean isTerminated(ILaunch launch) {
-		IProcess[] processes = launch.getProcesses();
-		if (processes.length == 0) {
-			return false;
-		}
-		for (IProcess process : processes) {
-			if (!process.isTerminated()) {
-				return false;
-			}
-		}
-		return true;
-	}
-
-	private int getExitCode(ILaunch launch) {
-		IProcess[] processes = launch.getProcesses();
-		if (processes.length > 0 && processes[0].isTerminated()) {
-			try {
-				return processes[0].getExitValue();
-			} catch (Exception e) {
-				return -1;
-			}
-		}
-		return -1;
-	}
-
-	private File getLogDirectory() {
-		File workspaceRoot = ResourcesPlugin.getWorkspace().getRoot().getLocation().toFile();
-		File logDir = new File(workspaceRoot, ".logs/eclipsectl");
-		if (!logDir.exists()) {
-			logDir.mkdirs();
-		}
-		return logDir;
+	private Path getLogDirectory() {
+		return ResourcesPlugin.getWorkspace().getRoot().getLocation().toFile().toPath().resolve(".logs/eclipsectl");
 	}
 
 	static String formatDuration(Duration duration) {
@@ -264,36 +154,81 @@ public class LaunchLogService {
 	}
 
 	/**
-	 * Tracks an active launch being logged.
-	 */
-	private static class LogEntry {
-		final PrintWriter writer;
-		final File logFile;
-		final Instant startTime;
-		final ILaunch launch;
-
-		LogEntry(PrintWriter writer, File logFile, Instant startTime, ILaunch launch) {
-			this.writer = writer;
-			this.logFile = logFile;
-			this.startTime = startTime;
-			this.launch = launch;
-		}
-	}
-
-	/**
-	 * Result of waiting for a launch to terminate.
+	 * Result of waiting for a launch to end.
 	 */
 	public static class TerminationResult {
 		private final int exitCode;
+		private final String exitCodeText;
 		private final Duration duration;
 
 		public TerminationResult(int exitCode, Duration duration) {
+			this(exitCode, String.valueOf(exitCode), duration);
+		}
+
+		private TerminationResult(int exitCode, String exitCodeText, Duration duration) {
 			this.exitCode = exitCode;
+			this.exitCodeText = exitCodeText;
 			this.duration = duration;
 		}
 
+		/**
+		 * The result of an ended launch. The duration runs from the launch timestamp Eclipse records to its
+		 * termination timestamp, so it does not depend on when the end was observed; the fallbacks are used
+		 * when Eclipse recorded no timestamp (launch not started by a configuration, or without process).
+		 */
+		static TerminationResult of(ILaunch launch, Instant fallbackStart, Instant fallbackEnd) {
+			Instant start = timestamp(launch, DebugPlugin.ATTR_LAUNCH_TIMESTAMP, fallbackStart);
+			Instant end = timestamp(launch, DebugPlugin.ATTR_TERMINATE_TIMESTAMP, fallbackEnd);
+			Duration duration = end.isBefore(start) ? Duration.ZERO : Duration.between(start, end);
+			IProcess[] processes = launch.getProcesses();
+			if (processes.length == 0) {
+				return new TerminationResult(-1, "unavailable (no process)", duration);
+			}
+			List<String> codes = new ArrayList<>();
+			int first = -1;
+			for (int i = 0; i < processes.length; i++) {
+				Integer code = exitValue(processes[i]);
+				if (i == 0 && code != null) {
+					first = code;
+				}
+				codes.add(code == null ? "unavailable" : code.toString());
+			}
+			String text = processes.length == 1 ? codes.get(0)
+					: codes.get(0) + " (" + processes.length + " processes: " + String.join(", ", codes) + ")";
+			return new TerminationResult(first, text, duration);
+		}
+
+		private static Integer exitValue(IProcess process) {
+			if (!process.isTerminated()) {
+				return null;
+			}
+			try {
+				return process.getExitValue();
+			} catch (DebugException | RuntimeException e) {
+				return null;
+			}
+		}
+
+		private static Instant timestamp(ILaunch launch, String attribute, Instant fallback) {
+			String value = launch.getAttribute(attribute);
+			if (value != null) {
+				try {
+					return Instant.ofEpochMilli(Long.parseLong(value));
+				} catch (NumberFormatException e) {
+					// Use the fallback.
+				}
+			}
+			return fallback;
+		}
+
+		/** Exit code of the first process, or -1 when it is unavailable. */
 		public int getExitCode() {
 			return exitCode;
+		}
+
+		/** Exit code for display: unavailable, or one code per process for a multi-process launch. */
+		public String getExitCodeText() {
+			return exitCodeText;
 		}
 
 		public Duration getDuration() {

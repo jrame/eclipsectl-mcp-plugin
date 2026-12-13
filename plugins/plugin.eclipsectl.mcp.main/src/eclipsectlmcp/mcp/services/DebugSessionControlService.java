@@ -30,7 +30,8 @@ public class DebugSessionControlService extends DebugServiceBase {
 	 */
 	public String runDebug(String configName, boolean waitForCompletion) {
 		try {
-			ILaunch launch = uiSync.syncCall(() -> launchDebugConfiguration(configName));
+			ILaunch launch = uiSync.syncCall(() -> launchLogService.capture(configName, "debug",
+					() -> launchDebugConfiguration(configName)));
 			if (launch == null) {
 				return ToolExecution.error("Error: Debug configuration '" + configName + "' not found. " +
 						"Use listRunConfigurations to see available configurations.");
@@ -44,7 +45,7 @@ public class DebugSessionControlService extends DebugServiceBase {
 				if (result != null) {
 					return "Launch '" + configName + "' completed (debug mode).\n" +
 							launchIdLine + "Log: " + logPath + "\n" +
-							"Exit code: " + result.getExitCode() + "\n" +
+							"Exit code: " + result.getExitCodeText() + "\n" +
 							"Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
 				}
 				return "Launch '" + configName + "' timed out after 120s (debug mode).\n" +
@@ -80,14 +81,15 @@ public class DebugSessionControlService extends DebugServiceBase {
 		try {
 			return uiSync.syncCall(() -> {
 				ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-				ILaunchConfiguration[] configs = launchManager.getLaunchConfigurations();
+				List<ILaunchConfiguration> configs =
+						TemporaryLaunchConfigurations.visible(launchManager.getLaunchConfigurations());
 
-				if (configs.length == 0) {
+				if (configs.isEmpty()) {
 					return "No run configurations found.";
 				}
 
 				StringBuilder sb = new StringBuilder();
-				sb.append(configs.length).append(" run configuration(s):\n\n");
+				sb.append(configs.size()).append(" run configuration(s):\n\n");
 
 				for (ILaunchConfiguration config : configs) {
 					sb.append("- ").append(config.getName());

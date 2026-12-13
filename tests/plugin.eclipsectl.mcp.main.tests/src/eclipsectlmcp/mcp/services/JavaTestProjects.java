@@ -19,6 +19,7 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.CoreException;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
@@ -83,10 +84,24 @@ final class JavaTestProjects {
         ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
         for (ILaunch launch : manager.getLaunches()) {
             ILaunchConfiguration config = launch.getLaunchConfiguration();
-            if (config == null || !config.exists() || !config.getName().startsWith(JUnitLaunchConfigurations.NAME_PREFIX)) {
+            if (config == null) {
+                // The temporary configuration of an ended test run is already deleted.
+                if (launch.isTerminated()
+                        && LaunchHistory.name(launch).startsWith(TemporaryLaunchConfigurations.NAME_PREFIX)) {
+                    manager.removeLaunch(launch);
+                }
                 continue;
             }
-            if (owns(config.getAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, ""))) {
+            if (!config.getName().startsWith(TemporaryLaunchConfigurations.NAME_PREFIX)) {
+                continue;
+            }
+            String projectName;
+            try {
+                projectName = config.getAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, "");
+            } catch (CoreException e) {
+                continue; // Deleted meanwhile: its launch has terminated.
+            }
+            if (owns(projectName)) {
                 // The runner reports its results before its JVM releases the project directory on Windows.
                 for (int i = 0; i < 50 && !launch.isTerminated(); i++) {
                     Thread.sleep(100);
@@ -98,7 +113,9 @@ final class JavaTestProjects {
                     }
                 }
                 manager.removeLaunch(launch);
-                config.delete();
+                if (config.exists()) {
+                    config.delete();
+                }
             }
         }
         for (IProject project : projects.reversed()) {
