@@ -1,9 +1,7 @@
 package eclipsectlmcp.mcp.services;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
@@ -37,7 +35,7 @@ public class SearchService
     private ILog logger;
 
     @Inject
-    private SafeFileWriter writer;
+    private SearchReplaceService searchReplaceService;
 
     public record SearchResult(IFile file, int lineNumber, String lineContent)
     {
@@ -174,18 +172,14 @@ public class SearchService
     }
 
     /**
-     * Search and replace across the workspace using Eclipse's {@link TextSearchEngine}.
-     * <p>
-     * This method:
-     * <ul>
-     * <li>searches only in open projects</li>
-     * <li>matches by plain substring (not regex)</li>
-     * <li>replaces every occurrence in each matched line</li>
-     * </ul>
+     * Search and replace across all open projects (plain substring, every occurrence), delegated to
+     * {@link SearchReplaceService}: every matched file is validated before anything is written, writes are guarded
+     * and keep local history, derived resources are skipped.
      *
      * @param containingText Plain text to find
      * @param replacementText Replacement (can be empty but not null)
      * @param fileNamePatterns Optional glob patterns like "*.java" (empty => all files)
+     * @throws IllegalStateException with a per-file report when a file is refused or a write fails
      */
     public List<SearchAndReplaceResult> searchAndReplace(String containingText, String replacementText,
             String... fileNamePatterns)
@@ -194,115 +188,9 @@ public class SearchService
         {
             throw new IllegalArgumentException("containingText must not be null/blank");
         }
-        if (replacementText == null)
-        {
-            throw new IllegalArgumentException("replacementText must not be null");
-        }
-
-        Pattern matchPattern = Pattern.compile(Pattern.quote(containingText));
-
-        IResource[] roots = getOpenProjectsAsRoots();
-        if (roots.length == 0)
-        {
-            return List.of();
-        }
-
-        Pattern fileNamePattern = ResourceUtilities.globPatternsToRegex(fileNamePatterns);
-        TextSearchScope scope = TextSearchScope.newSearchScope(roots, fileNamePattern, true);
-        TextSearchEngine engine = TextSearchEngine.createDefault();
-
-        // Collect all matches first: TextSearchRequestor may be called concurrently.
-        Map<IFile, Integer> matchesByFile = new LinkedHashMap<>();
-
-        TextSearchRequestor requestor = new TextSearchRequestor()
-        {
-            @Override
-            public boolean acceptFile(IFile file) throws CoreException
-            {
-                return file != null && file.isAccessible();
-            }
-
-            @Override
-            public boolean acceptPatternMatch(TextSearchMatchAccess matchAccess) throws CoreException
-            {
-                IFile file = matchAccess.getFile();
-                synchronized (matchesByFile)
-                {
-                    matchesByFile.merge(file, 1, Integer::sum);
-                }
-
-                return true;
-            }
-        };
-
-        IProgressMonitor monitor = new NullProgressMonitor();
-
-        try
-        {
-            engine.search(scope, requestor, matchPattern, monitor);
-
-            if (matchesByFile.isEmpty())
-            {
-                return List.of();
-            }
-
-            List<SearchAndReplaceResult> results = new ArrayList<>();
-            for (Map.Entry<IFile, Integer> entry : matchesByFile.entrySet())
-            {
-                IFile file = entry.getKey();
-
-                // ensure deterministic
-                int matchesFound = entry.getValue();
-                int replacements = replaceInFile(file, containingText, replacementText);
-
-                results.add(new SearchAndReplaceResult(file, matchesFound, replacements));
-            }
-
-            return results;
-        }
-        catch (Exception e)
-        {
-            logger.error(e.getMessage(), e);
-            throw new RuntimeException("Error searchAndReplace: " + ExceptionUtils.getRootCauseMessage(e), e);
-        }
-    }
-
-    /** Writes through {@link SafeFileWriter}: no FORCE, local history kept, charset/BOM/line endings preserved. */
-    private int replaceInFile(IFile file, String containingText, String replacementText)
-    {
-        if (file == null || !file.exists())
-        {
-            return 0;
-        }
-
-        FileSnapshot snapshot = writer.capture(file);
-        String original = snapshot.text();
-
-        int replacements = countOccurrences(original, containingText);
-        if (replacements == 0)
-        {
-            return 0;
-        }
-
-        writer.write(snapshot, original.replace(containingText, replacementText));
-        return replacements;
-    }
-
-    private static int countOccurrences(String text, String needle)
-    {
-        if (text == null || text.isEmpty() || needle == null || needle.isEmpty())
-        {
-            return 0;
-        }
-
-        int count = 0;
-        int idx = 0;
-        while ((idx = text.indexOf(needle, idx)) >= 0)
-        {
-            count++;
-            idx += needle.length();
-        }
-        return count;
+        return searchReplaceService.replaceAll(containingText, replacementText, fileNamePatterns).stream()
+                .map(change -> new SearchAndReplaceResult(change.file(), change.matchesFound(), change.replacements()))
+                .toList();
     }
 
     private List<SearchResult> search(Pattern pattern, String... fileNamePatterns)

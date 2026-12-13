@@ -21,6 +21,7 @@ import eclipsectlmcp.mcp.services.ProjectService;
 import eclipsectlmcp.mcp.services.WorkspaceStateService;
 import eclipsectlmcp.mcp.services.WorkspaceBuildService;
 import eclipsectlmcp.mcp.services.ResourceService;
+import eclipsectlmcp.mcp.services.SearchReplaceService;
 import eclipsectlmcp.mcp.services.SearchService;
 import eclipsectlmcp.mcp.services.UnitTestService;
 import jakarta.inject.Inject;
@@ -40,6 +41,9 @@ public class EclipseIntegrationsMcpServer
 
     @Inject
     private SearchService searchService;
+
+    @Inject
+    private SearchReplaceService searchReplaceService;
 
     @Inject
     private EditorService editorService;
@@ -426,14 +430,23 @@ public class EclipseIntegrationsMcpServer
     }
 
     @Tool(name = "searchAndReplace",
-          description = "Searches for a plain text string across workspace files and replaces all occurrences with the replacement text. Returns a summary of files modified and match counts.",
+          description = "Replaces every occurrence of a plain text string in workspace files (all open projects, or one project). "
+                  + "Every matched file is checked before anything is written: files with unsaved editor changes, unrefreshed external changes, "
+                  + "read-only files and text the file charset cannot encode refuse the whole call. Writes keep Eclipse local history and preserve "
+                  + "charset, BOM and line endings; derived resources are never modified. Reports matches and replacements per file; "
+                  + "a write failure is reported per file as a partial failure. Use preview=true to get the diff and a one-use previewId "
+                  + "(15 minutes), then repeat the call with the same arguments and previewId to apply exactly the previewed changes "
+                  + "(refused if a previewed file changed).",
           type = "object")
     public String searchAndReplace(
             @ToolParam(name = "containingText", description = "The text to search for (plain substring, not regex)", required = true) String containingText,
             @ToolParam(name = "replacementText", description = "The replacement text", required = true) String replacementText,
-            @ToolParam(name = "fileNamePatterns", description = "Optional file name patterns. Accepts either an array (e.g. [\"*.java\", \"*.xml\"]) or a string (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false, type = "string|array") Object fileNamePatterns)
+            @ToolParam(name = "fileNamePatterns", description = "Optional file name patterns. Accepts either an array (e.g. [\"*.java\", \"*.xml\"]) or a string (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false, type = "string|array") Object fileNamePatterns,
+            @ToolParam(name = "projectName", description = "Optional project to limit the search to (default: all open projects)", required = false) String projectName,
+            @ToolParam(name = "preview", description = "If true, writes nothing and returns per-file counts, the unified diff and a one-use previewId (default: false)", required = false, type = "boolean") Boolean preview,
+            @ToolParam(name = "previewId", description = "Optional previewId returned by preview=true: applies exactly the previewed changes. The other arguments must be identical to the preview call", required = false) String previewId)
     {
         String[] patterns = normalizeFileNamePatterns(fileNamePatterns);
-        return SearchService.formatReplaceResults(searchService.searchAndReplace(containingText, replacementText, patterns));
+        return searchReplaceService.searchAndReplace(containingText, replacementText, patterns, projectName, preview, previewId);
     }
 }

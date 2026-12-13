@@ -429,7 +429,7 @@ Input schema type: object.
 
 ## searchAndReplace
 
-Searches for a plain text string across workspace files and replaces all occurrences with the replacement text. Returns a summary of files modified and match counts.
+Replaces every occurrence of a plain text string in workspace files (all open projects, or one project). Every matched file is checked before anything is written: files with unsaved editor changes, unrefreshed external changes, read-only files and text the file charset cannot encode refuse the whole call. Writes keep Eclipse local history and preserve charset, BOM and line endings; derived resources are never modified. Reports matches and replacements per file; a write failure is reported per file as a partial failure. Use preview=true to get the diff and a one-use previewId (15 minutes), then repeat the call with the same arguments and previewId to apply exactly the previewed changes (refused if a previewed file changed).
 
 Hints: destructive.
 
@@ -440,3 +440,6 @@ Input schema type: object.
 | containingText | string | String | Yes | The text to search for (plain substring, not regex) |
 | replacementText | string | String | Yes | The replacement text |
 | fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
+| projectName | string | String | No | Optional project to limit the search to (default: all open projects) |
+| preview | boolean | Boolean | No | If true, writes nothing and returns per-file counts, the unified diff and a one-use previewId (default: false) |
+| previewId | string | String | No | Optional previewId returned by preview=true: applies exactly the previewed changes. The other arguments must be identical to the preview call |
