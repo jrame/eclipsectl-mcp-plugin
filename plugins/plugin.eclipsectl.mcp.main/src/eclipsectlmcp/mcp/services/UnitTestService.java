@@ -8,22 +8,20 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
-import org.eclipse.debug.core.ILaunchConfigurationType;
-import org.eclipse.debug.core.ILaunchConfigurationWorkingCopy;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jdt.core.IAnnotation;
@@ -42,12 +40,14 @@ import org.eclipse.jdt.junit.TestRunListener;
 import org.eclipse.jdt.junit.model.ITestCaseElement;
 import org.eclipse.jdt.junit.model.ITestElement.Result;
 import org.eclipse.jdt.junit.model.ITestRunSession;
-import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
 
 import jakarta.inject.Inject;
 
 @Creatable
 public class UnitTestService {
+
+    private static final Pattern SUMMARY = Pattern.compile(
+            "Summary: Total: (\\d+), Passed: (\\d+), Failed: (\\d+), Errors: (\\d+)");
 
     private final JavaLaunchTargetResolver targetResolver = new JavaLaunchTargetResolver();
     
@@ -163,7 +163,7 @@ public class UnitTestService {
 
             // Run tests for specified project
             IJavaProject javaProject = getJavaProject(projectName);
-            return launchJUnitTests(javaProject, null, null, timeout);
+            return launchJUnitTests(javaProject, timeout);
 
         } catch (CoreException e) {
             throw new RuntimeException("Error running tests: " + e.getMessage(), e);
@@ -193,7 +193,7 @@ public class UnitTestService {
 
         // If only one project, run tests directly
         if (javaProjects.size() == 1) {
-            return launchJUnitTests(javaProjects.get(0), null, null, timeout);
+            return launchJUnitTests(javaProjects.get(0), timeout);
         }
 
         // Multiple projects: run tests for each and aggregate results
@@ -207,26 +207,15 @@ public class UnitTestService {
         for (IJavaProject javaProject : javaProjects) {
             results.append("=== Project: ").append(javaProject.getElementName()).append(" ===\n");
             try {
-                String projectResult = launchJUnitTests(javaProject, null, null, timeout);
+                String projectResult = launchJUnitTests(javaProject, timeout);
                 results.append(projectResult).append("\n\n");
 
-                // Parse results to extract counts (simple parsing)
-                // This is a simplified approach - in real code you'd parse the TestRunResult properly
-                if (projectResult.contains("Passed:")) {
-                    // Extract numbers from result string
-                    String[] lines = projectResult.split("\n");
-                    for (String line : lines) {
-                        if (line.startsWith("Total:")) {
-                            String num = line.replaceAll("[^0-9]", "");
-                            if (!num.isEmpty()) totalTests += Integer.parseInt(num);
-                        } else if (line.startsWith("Passed:")) {
-                            String num = line.replaceAll("[^0-9]", "");
-                            if (!num.isEmpty()) totalPassed += Integer.parseInt(num);
-                        } else if (line.startsWith("Failed:")) {
-                            String num = line.replaceAll("[^0-9]", "");
-                            if (!num.isEmpty()) totalFailed += Integer.parseInt(num);
-                        }
-                    }
+                // Sum the counters of the "Summary: Total: n, Passed: n, Failed: n, Errors: n" line.
+                Matcher summary = SUMMARY.matcher(projectResult);
+                if (summary.find()) {
+                    totalTests += Integer.parseInt(summary.group(1));
+                    totalPassed += Integer.parseInt(summary.group(2));
+                    totalFailed += Integer.parseInt(summary.group(3)) + Integer.parseInt(summary.group(4));
                 }
             } catch (Exception e) {
                 results.append(ToolExecution.error("Error: ")).append(e.getMessage()).append("\n\n");
@@ -259,10 +248,13 @@ public class UnitTestService {
     public String runPackageTests(String projectName, String packageName, Integer timeout, String type, Boolean debug) {
         requireText(packageName, "Package name");
         try {
-            IPackageFragment pkg = JavaTestTargets.resolvePackage(projectName, packageName);
+            List<IPackageFragment> fragments = JavaTestTargets.resolvePackageFragments(projectName, packageName);
+            IJavaProject project = fragments.get(0).getJavaProject();
             List<IType> types = new ArrayList<>();
-            for (ICompilationUnit unit : pkg.getCompilationUnits()) {
-                types.addAll(List.of(unit.getTypes()));
+            for (IPackageFragment fragment : fragments) {
+                for (ICompilationUnit unit : fragment.getCompilationUnits()) {
+                    types.addAll(List.of(unit.getTypes()));
+                }
             }
             LaunchConfigurationKind kind = testKind(type, types, true);
             if (kind == LaunchConfigurationKind.TESTNG) {
@@ -272,11 +264,12 @@ public class UnitTestService {
                         testNgTypes.add(candidate);
                     }
                 }
-                return TestNgTestLauncher.run(uiSync, pkg.getJavaProject(),
-                        TestNgDependencies.forClasses(pkg.getJavaProject(), testNgTypes), false, mode(debug),
+                return TestNgTestLauncher.run(uiSync, project,
+                        TestNgDependencies.forClasses(project, testNgTypes), false, mode(debug),
                         defaultTimeout(timeout));
             }
-            return launchJUnitTests(pkg.getJavaProject(), pkg, null, defaultTimeout(timeout), null, kind, mode(debug));
+            return launchJUnitTests(junitContainer(packageName, fragments, kind), defaultTimeout(timeout), kind,
+                    mode(debug));
         } catch (Exception e) {
             return failure(e);
         }
@@ -318,7 +311,7 @@ public class UnitTestService {
                 throw new IllegalArgumentException("Error: A JUnit launch runs one class. Run the classes "
                         + "separately or use runPackageTests.");
             }
-            return launchJUnitTests(project, null, types.get(0), defaultTimeout(timeout), null, kind, mode(debug));
+            return launchJUnitTests(types.get(0), defaultTimeout(timeout), kind, mode(debug));
         } catch (Exception e) {
             return failure(e);
         }
@@ -335,7 +328,7 @@ public class UnitTestService {
      *
      * @param projectName Optional project containing the class; searched across open Java projects when omitted
      * @param className Simple or fully qualified name of the test class
-     * @param methodName The name of the test method to run
+     * @param methodName The name of the test method, with its parameter types for an overload, e.g. check(int)
      * @param timeout Maximum time in seconds to wait for test completion
      * @param type auto (default), junit4, junit5 or testng
      * @param debug Launch in debug mode so breakpoints suspend the tests
@@ -347,18 +340,16 @@ public class UnitTestService {
         requireText(methodName, "Method name");
         try {
             IType testClass = JavaTestTargets.resolveType(projectName, className);
-            if (findMethod(testClass, methodName) == null) {
-                throw new IllegalArgumentException("Error: Method '" + methodName + "' not found in class '"
-                        + testClass.getFullyQualifiedName('.') + "'.");
-            }
+            IMethod method = JavaTestTargets.resolveMethod(testClass, methodName);
             IJavaProject project = testClass.getJavaProject();
             LaunchConfigurationKind kind = testKind(type, List.of(testClass), false);
             if (kind == LaunchConfigurationKind.TESTNG) {
                 return TestNgTestLauncher.run(uiSync, project,
-                        TestNgDependencies.forMethod(project, testClass, methodName), true, mode(debug),
+                        TestNgDependencies.forMethod(project, testClass, method.getElementName()), true, mode(debug),
                         defaultTimeout(timeout));
             }
-            return launchJUnitTests(project, null, testClass, defaultTimeout(timeout), methodName, kind, mode(debug));
+            // The launch selects the method with its parameter types, so an overload runs alone.
+            return launchJUnitTests(method, defaultTimeout(timeout), kind, mode(debug));
         } catch (Exception e) {
             return failure(e);
         }
@@ -390,8 +381,49 @@ public class UnitTestService {
             throw new IllegalArgumentException("Error: Several test frameworks were detected (" + kinds.stream()
                     .map(LaunchConfigurationKind::value).toList() + "). Pass type explicitly.");
         }
-        // A package without detectable tests keeps the previous JUnit 5 behaviour.
-        return kinds.isEmpty() ? LaunchConfigurationKind.JUNIT5 : kinds.iterator().next();
+        // Without detectable tests, Eclipse chooses the JUnit runner from the project classpath.
+        return kinds.isEmpty() ? null : kinds.iterator().next();
+    }
+
+    /**
+     * The fragment to launch for a package: the JUnit delegate only searches the source folder of the
+     * fragment it is given, so a package split between src/main/java and src/test/java must be launched
+     * through the folder holding the tests. A JUnit 5 run selects the package by name, so it also runs the
+     * tests of the package found in the other source folders.
+     */
+    private IPackageFragment junitContainer(String packageName, List<IPackageFragment> fragments,
+            LaunchConfigurationKind kind) throws JavaModelException {
+        List<IPackageFragment> withTests = new ArrayList<>();
+        for (IPackageFragment fragment : fragments) {
+            if (containsJUnitTests(fragment)) {
+                withTests.add(fragment);
+            }
+        }
+        if (withTests.isEmpty()) {
+            return fragments.get(0);
+        }
+        if (withTests.size() > 1 && kind == LaunchConfigurationKind.JUNIT4) {
+            List<String> folders = new ArrayList<>();
+            for (IPackageFragment fragment : withTests) {
+                folders.add(fragment.getParent().getPath().toString());
+            }
+            throw new IllegalArgumentException("Error: Package '" + packageName + "' has JUnit 4 tests in several "
+                    + "source folders (" + String.join(", ", folders) + "). A JUnit 4 package launch covers one "
+                    + "source folder: run the classes separately or use runAllTests.");
+        }
+        return withTests.get(0);
+    }
+
+    private boolean containsJUnitTests(IPackageFragment fragment) throws JavaModelException {
+        for (ICompilationUnit unit : fragment.getCompilationUnits()) {
+            for (IType candidate : unit.getTypes()) {
+                LaunchConfigurationKind kind = detect(candidate);
+                if (kind == LaunchConfigurationKind.JUNIT4 || kind == LaunchConfigurationKind.JUNIT5) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private LaunchConfigurationKind detect(IType type) {
@@ -428,39 +460,22 @@ public class UnitTestService {
         return timeout == null || timeout <= 0 ? 60 : timeout;
     }
     
-    /**
-     * Finds a method in a type by name.
-     */
-    private IMethod findMethod(IType type, String methodName) throws JavaModelException {
-        for (IMethod method : type.getMethods()) {
-            if (method.getElementName().equals(methodName)) {
-                return method;
-            }
-        }
-        return null;
+    /** Launches the tests of a project, with the JUnit runner Eclipse detects from its classpath. */
+    private String launchJUnitTests(IJavaProject javaProject, int timeout) {
+        return launchJUnitTests(javaProject, timeout, null, ILaunchManager.RUN_MODE);
     }
     
     /**
-     * Launches JUnit tests using Eclipse's JUnit infrastructure.
-     */
-    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
-                                    IType testClass, int timeout) {
-        return launchJUnitTests(javaProject, packageFragment, testClass, timeout, null,
-                LaunchConfigurationKind.JUNIT5, ILaunchManager.RUN_MODE);
-    }
-    
-    /**
-     * Launches JUnit tests using Eclipse's JUnit infrastructure with optional method filtering.
+     * Launches the JUnit tests of a project, package, class or single method and waits for their results.
+     *
+     * @param kind JUnit 4 or JUnit 5, or {@code null} to let Eclipse detect the runner from the classpath
      */
     @SuppressWarnings("restriction")
-    private String launchJUnitTests(IJavaProject javaProject, IPackageFragment packageFragment,
-                                   IType testClass, int timeout, String methodName,
-                                   LaunchConfigurationKind kind, String mode) {
+    private String launchJUnitTests(IJavaElement target, int timeout, LaunchConfigurationKind kind, String mode) {
         var results = new ConcurrentHashMap<ILaunch, CompletableFuture<TestRunResult>>();
         
         try {
-            ILaunchConfiguration configuration = createTestConfiguration(javaProject, packageFragment, testClass,
-                    methodName, kind);
+            ILaunchConfiguration configuration = JUnitLaunchConfigurations.create(target, kind);
             // Register a test run listener to collect results
             TestRunListener listener = new TestRunListener() {
                 private final ConcurrentHashMap<ITestRunSession, TestRunResult> activeRuns = new ConcurrentHashMap<>();
@@ -539,27 +554,6 @@ public class UnitTestService {
         }
     }
 
-    private ILaunchConfiguration createTestConfiguration(IJavaProject javaProject, IPackageFragment packageFragment,
-            IType testClass, String methodName, LaunchConfigurationKind kind) throws CoreException {
-        ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-        ILaunchConfigurationType type = launchManager.getLaunchConfigurationType("org.eclipse.jdt.junit.launchconfig");
-        ILaunchConfigurationWorkingCopy workingCopy = type.newInstance(null, "UnitTestService-" + UUID.randomUUID());
-        workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, javaProject.getElementName());
-        if (testClass != null) {
-            workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, testClass.getFullyQualifiedName());
-            if (methodName != null && !methodName.isEmpty()) {
-                workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_METHOD", methodName);
-            }
-        } else {
-            workingCopy.setAttribute(IJavaLaunchConfigurationConstants.ATTR_MAIN_TYPE_NAME, "");
-            workingCopy.setAttribute("org.eclipse.jdt.junit.CONTAINER",
-                    (packageFragment == null ? javaProject.getPath() : packageFragment.getPath()).toString());
-        }
-        workingCopy.setAttribute("org.eclipse.jdt.junit.TEST_KIND", kind == LaunchConfigurationKind.JUNIT4
-                ? "org.eclipse.jdt.junit.loader.junit4" : "org.eclipse.jdt.junit.loader.junit5");
-        return workingCopy.doSave();
-    }
-    
     /**
      * Finds all test classes in a project.
      * 

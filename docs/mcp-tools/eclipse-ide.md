@@ -396,7 +396,7 @@ Input schema type: object.
 
 ## runPackageTests
 
-Runs tests in a specific package and returns the results.
+Runs the tests of a package, in every source folder that declares it (e.g. src/main/java and src/test/java), and returns the results. As in Eclipse, a JUnit 5 package run also includes the subpackages.
 
 Hints: non-destructive, open-world.
 
@@ -422,7 +422,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
-| methodName | string | String | Yes | The name of the test method to run |
+| methodName | string | String | Yes | The name of the test method to run. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int). |
 | timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
 | type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
 | debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |

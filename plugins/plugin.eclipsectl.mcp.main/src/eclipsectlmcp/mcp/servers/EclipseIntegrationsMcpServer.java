@@ -181,7 +181,7 @@ public class EclipseIntegrationsMcpServer
         return unitTestService.runAllTests(projectName, Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60));
     }
 
-    @Tool(name = "runPackageTests", description = "Runs tests in a specific package and returns the results.", type = "object", destructive = false, openWorld = true)
+    @Tool(name = "runPackageTests", description = "Runs the tests of a package, in every source folder that declares it (e.g. src/main/java and src/test/java), and returns the results. As in Eclipse, a JUnit 5 package run also includes the subpackages.", type = "object", destructive = false, openWorld = true)
     public String runPackageTests(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "packageName", description = "The fully qualified package name containing the tests", required = true) String packageName,
@@ -209,7 +209,7 @@ public class EclipseIntegrationsMcpServer
     public String runTestMethod(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
-            @ToolParam(name = "methodName", description = "The name of the test method to run", required = true) String methodName,
+            @ToolParam(name = "methodName", description = "The name of the test method to run. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int).", required = true) String methodName,
             @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
             @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
             @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)

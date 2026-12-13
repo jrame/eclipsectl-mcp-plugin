@@ -13,6 +13,7 @@ Require-Bundle: org.eclipse.eclemma.core,
  org.opentest4j,
  org.eclipse.jdt.core,
  org.eclipse.jdt.launching,
+ org.eclipse.jdt.junit4.runtime,
  org.eclipse.jdt.junit5.runtime,
  slf4j.api
 Automatic-Module-Name: plugin.eclipsectl.mcp.main.tests

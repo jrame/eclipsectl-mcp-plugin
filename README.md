@@ -466,6 +466,14 @@ Text edits, `writeJava`/`removeJava`/`removeLines`, formatting, organize imports
 - Both tools resolve everything before writing: an unknown, ambiguous or invalid item refuses the whole call and leaves the file unchanged. Removed lines take their own delimiter with them; CRLF/LF and a missing final newline are kept. Imports are organized in the same single write, and the result lists what was removed followed by a unified diff.
 - CLI impact: scripts that passed an overloaded method name to `removeJava` now get an error listing the overloads and must pass a signature; scripts that relied on out-of-range line numbers being ignored must pass ranges within the file. The tool names and parameters are unchanged.
 
+### JUnit test launches
+
+- `runTestMethod`, `runClassTests`, `runPackageTests` and `runAllTests` create their JUnit launch configurations through Eclipse's public `JUnitLaunchShortcut`, like *Run As > JUnit Test*: the container is a JDT handle, nested classes are accepted (`Outer.Inner`), and a single method is selected with its parameter types, so only that method runs.
+- An overloaded method name is refused with the candidate signatures, unless exactly one overload is annotated as a test: pass the parameter types instead, e.g. `check(int)` or `check()` (simple or qualified names, generic arguments ignored).
+- `runPackageTests` covers every source folder that declares the package (`src/main/java` and `src/test/java`). As in Eclipse, a JUnit 5 package run includes the subpackages. A JUnit 4 package whose tests are spread over several source folders is refused: run its classes or the whole project.
+- `type=junit4|junit5` forces the runner; `auto` uses the annotations of the classes, or Eclipse's detection from the project classpath when a package has no detectable test. `runAllTests` always uses Eclipse's detection. TestNG runs are unchanged.
+- CLI impact: tool names and parameters are unchanged. `runTestMethod` now runs only the requested method (the whole class could run before), and the multi-project summary of `runAllTests` sums the real counters of each project.
+
 ## Create Java projects
 
 The `eclipse-ide/createJavaProject` tool creates and opens a new JDT project.

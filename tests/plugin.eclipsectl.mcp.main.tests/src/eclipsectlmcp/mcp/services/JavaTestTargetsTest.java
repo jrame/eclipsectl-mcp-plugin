@@ -70,7 +70,7 @@ public class JavaTestTargetsTest {
         assertEquals("TargetsA_" + id, bySimple.getJavaProject().getElementName());
         var byQualified = JavaTestTargets.resolveType("", unique + "." + simple);
         assertEquals(bySimple, byQualified);
-        assertEquals("TargetsA_" + id, JavaTestTargets.resolvePackage(null, unique).getJavaProject().getElementName());
+        assertEquals("TargetsA_" + id, JavaTestTargets.resolvePackageFragments(null, unique).get(0).getJavaProject().getElementName());
     }
 
     @Test void ambiguousNamesListCandidatesUnlessProjectIsGiven() throws Exception {
@@ -81,10 +81,10 @@ public class JavaTestTargetsTest {
         assertEquals("TargetsB_" + id,
                 JavaTestTargets.resolveType("TargetsB_" + id, "SharedTest").getJavaProject().getElementName());
         var pkgError = assertThrows(IllegalArgumentException.class,
-                () -> JavaTestTargets.resolvePackage(null, shared));
+                () -> JavaTestTargets.resolvePackageFragments(null, shared));
         assertTrue(pkgError.getMessage().contains("2 matches"), pkgError.getMessage());
         assertEquals("TargetsA_" + id,
-                JavaTestTargets.resolvePackage("TargetsA_" + id, shared).getJavaProject().getElementName());
+                JavaTestTargets.resolvePackageFragments("TargetsA_" + id, shared).get(0).getJavaProject().getElementName());
     }
 
     @Test void missingClassAndProjectAreReported() {

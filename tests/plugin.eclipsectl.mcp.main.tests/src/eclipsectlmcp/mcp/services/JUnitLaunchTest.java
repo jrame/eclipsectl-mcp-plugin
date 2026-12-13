@@ -1,0 +1,301 @@
+package eclipsectlmcp.mcp.services;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import org.eclipse.core.resources.IContainer;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IFolder;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IProjectDescription;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IncrementalProjectBuilder;
+import org.eclipse.core.resources.ResourcesPlugin;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.debug.core.DebugPlugin;
+import org.eclipse.debug.core.ILaunch;
+import org.eclipse.debug.core.ILaunchConfiguration;
+import org.eclipse.debug.core.ILaunchManager;
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.junit.JUnitCore;
+import org.eclipse.jdt.launching.IJavaLaunchConfigurationConstants;
+import org.eclipse.jdt.launching.JavaRuntime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import eclipsectlmcp.Activator;
+import eclipsectlmcp.mcp.ToolExecution;
+
+/**
+ * Real JUnit launches through UnitTestService in disposable projects: the tests check the counters, the
+ * launch ID and the methods the Eclipse JUnit runner actually executed.
+ */
+@Timeout(240)
+public class JUnitLaunchTest {
+    private static final Pattern EXECUTED = Pattern.compile("^  (\\S+)#(\\S+) \\[(\\w+)\\] - ", Pattern.MULTILINE);
+    private static final Pattern LAUNCH_ID = Pattern.compile("\\ALaunch ID: (\\S+)\\n");
+
+    private final List<IProject> projects = new ArrayList<>();
+    private final UnitTestService service = Activator.getDefault().make(UnitTestService.class);
+
+    private static final String CALC_TEST = """
+            package calc;
+            import org.junit.jupiter.api.Test;
+            import static org.junit.jupiter.api.Assertions.*;
+            public class CalcTest {
+                @Test void passes() { assertEquals(4, 2 + 2); }
+                @Test void fails() { fail("intentional failure marker"); }
+                @Test void alsoPasses() { assertTrue(true); }
+            }
+            """;
+
+    private static final String OVERLOAD_TEST = """
+            package calc;
+            import org.junit.jupiter.api.Nested;
+            import org.junit.jupiter.api.Test;
+            import org.junit.jupiter.params.ParameterizedTest;
+            import org.junit.jupiter.params.provider.ValueSource;
+            import static org.junit.jupiter.api.Assertions.*;
+            public class OverloadTest {
+                @Test void check() { }
+                @ParameterizedTest @ValueSource(ints = { 1, 2 }) void check(int value) { assertTrue(value > 0); }
+                @Test void other() { }
+                void helper(String text) { }
+                @Nested class Inner {
+                    @Test void innerOk() { }
+                    @Test void innerOther() { }
+                }
+            }
+            """;
+
+    @AfterEach void cleanup() throws Exception {
+        ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
+        for (ILaunch launch : manager.getLaunches()) {
+            ILaunchConfiguration config = launch.getLaunchConfiguration();
+            if (config == null || !config.exists() || !config.getName().startsWith(JUnitLaunchConfigurations.NAME_PREFIX)) {
+                continue;
+            }
+            String projectName = config.getAttribute(IJavaLaunchConfigurationConstants.ATTR_PROJECT_NAME, "");
+            if (projects.stream().anyMatch(p -> p.getName().equals(projectName))) {
+                // The runner reports its results before its JVM releases the project directory on Windows.
+                for (int i = 0; i < 50 && !launch.isTerminated(); i++) {
+                    Thread.sleep(100);
+                }
+                if (launch.canTerminate()) {
+                    launch.terminate();
+                }
+                manager.removeLaunch(launch);
+                config.delete();
+            }
+        }
+        for (IProject project : projects.reversed()) {
+            if (project.exists()) {
+                project.delete(true, true, null);
+            }
+        }
+    }
+
+    @Test void classRunExecutesEveryMethodAndCountsTheFailure() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
+        String output = run(() -> service.runClassTests(name, "CalcTest", 60));
+        assertSummary(output, 3, 2, 1);
+        assertEquals(List.of("calc.CalcTest#alsoPasses", "calc.CalcTest#fails", "calc.CalcTest#passes"),
+                executed(output));
+        String details = new JUnitSessionService().getTestSession(launchId(output), null);
+        assertTrue(details.contains("CalcTest#fails"), details);
+        assertTrue(details.contains("intentional failure marker"), details);
+    }
+
+    @Test void methodRunExecutesOnlyTheRequestedMethod() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
+        String passing = run(() -> service.runTestMethod(name, "calc.CalcTest", "passes", 60));
+        assertSummary(passing, 1, 1, 0);
+        assertEquals(List.of("calc.CalcTest#passes"), executed(passing));
+
+        String failing = run(() -> service.runTestMethod(null, "CalcTest", "fails", 60, "junit5", false));
+        assertSummary(failing, 1, 0, 1);
+        assertEquals(List.of("calc.CalcTest#fails"), executed(failing));
+        assertNotEquals(launchId(passing), launchId(failing));
+        assertTrue(failing.contains("intentional failure marker"), failing);
+    }
+
+    @Test void overloadsNeedParameterTypesAndNestedClassesRun() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src",
+                Map.of("src/calc/OverloadTest.java", OVERLOAD_TEST));
+        var ambiguous = assertThrows(IllegalArgumentException.class,
+                () -> service.runTestMethod(name, "OverloadTest", "check", 60));
+        assertTrue(ambiguous.getMessage().contains("check()") && ambiguous.getMessage().contains("check(int)"),
+                ambiguous.getMessage());
+        var missing = assertThrows(IllegalArgumentException.class,
+                () -> service.runTestMethod(name, "OverloadTest", "check(String)", 60));
+        assertTrue(missing.getMessage().contains("Available: check(), check(int)"), missing.getMessage());
+
+        String parameterized = run(() -> service.runTestMethod(name, "OverloadTest", "check(int)", 60));
+        assertSummary(parameterized, 2, 2, 0);
+        assertFalse(parameterized.contains("#other"), parameterized);
+
+        String noArgument = run(() -> service.runTestMethod(name, "OverloadTest", "check()", 60));
+        assertSummary(noArgument, 1, 1, 0);
+
+        String nestedMethod = run(() -> service.runTestMethod(name, "calc.OverloadTest.Inner", "innerOk", 60));
+        assertSummary(nestedMethod, 1, 1, 0);
+        assertEquals(List.of("calc.OverloadTest.Inner#innerOk"), executed(nestedMethod));
+
+        String nestedClass = run(() -> service.runClassTests(name, "calc.OverloadTest.Inner", 60));
+        assertSummary(nestedClass, 2, 2, 0);
+        assertEquals(List.of("calc.OverloadTest.Inner#innerOk", "calc.OverloadTest.Inner#innerOther"),
+                executed(nestedClass));
+    }
+
+    @Test void packageSplitAcrossSourceFoldersRunsItsTestsOnly() throws Exception {
+        String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src/main/java,src/test/java", Map.of(
+                "src/main/java/shop/Price.java", "package shop; public class Price { public static int of(int n) { return n * 2; } }",
+                "src/test/java/shop/PriceTest.java", """
+                        package shop;
+                        import org.junit.jupiter.api.Test;
+                        import static org.junit.jupiter.api.Assertions.*;
+                        public class PriceTest {
+                            @Test void doubles() { assertEquals(4, Price.of(2)); }
+                            @Test void wrong() { assertEquals(5, Price.of(2)); }
+                        }
+                        """,
+                "src/test/java/shop/TaxTest.java",
+                "package shop; public class TaxTest { @org.junit.jupiter.api.Test void taxed() { } }",
+                "src/test/java/shop/sub/SubTest.java",
+                "package shop.sub; public class SubTest { @org.junit.jupiter.api.Test void nested() { } }",
+                "src/test/java/other/OtherTest.java",
+                "package other; public class OtherTest { @org.junit.jupiter.api.Test void elsewhere() { } }"));
+        String output = run(() -> service.runPackageTests(name, "shop", 60));
+        assertSummary(output, 4, 3, 1);
+        assertEquals(List.of("shop.PriceTest#doubles", "shop.PriceTest#wrong", "shop.TaxTest#taxed",
+                "shop.sub.SubTest#nested"), executed(output));
+
+        String project = run(() -> service.runAllTests(name, 60));
+        assertSummary(project, 5, 4, 1);
+        assertEquals(List.of("other.OtherTest#elsewhere", "shop.PriceTest#doubles", "shop.PriceTest#wrong",
+                "shop.TaxTest#taxed", "shop.sub.SubTest#nested"), executed(project));
+        assertNotEquals(launchId(output), launchId(project));
+    }
+
+    @Test void junit4PackageClassAndMethodLaunchesUseTheJUnit4Runner() throws Exception {
+        String name = project(JUnitCore.JUNIT4_CONTAINER_PATH, "src/main/java,src/test/java", Map.of(
+                "src/main/java/legacy/Legacy.java", "package legacy; public class Legacy { public static int one() { return 1; } }",
+                "src/test/java/legacy/LegacyTest.java", """
+                        package legacy;
+                        import org.junit.Test;
+                        import static org.junit.Assert.*;
+                        public class LegacyTest {
+                            @Test public void one() { assertEquals(1, Legacy.one()); }
+                            @Test public void broken() { fail("junit4 failure marker"); }
+                        }
+                        """));
+        String pkg = run(() -> service.runPackageTests(name, "legacy", 60));
+        assertSummary(pkg, 2, 1, 1);
+        assertEquals(List.of("legacy.LegacyTest#broken", "legacy.LegacyTest#one"), executed(pkg));
+        assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(pkg));
+
+        String method = run(() -> service.runTestMethod(name, "LegacyTest", "one", 60, "junit4", false));
+        assertSummary(method, 1, 1, 0);
+        assertEquals(List.of("legacy.LegacyTest#one"), executed(method));
+        assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(method));
+
+        String project = run(() -> service.runAllTests(name, 60));
+        assertSummary(project, 2, 1, 1);
+        assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(project));
+    }
+
+    /** Creates, builds and tracks a Java project with the given source folders and files. */
+    private String project(IPath junitContainer, String sourceFolders, Map<String, String> files) throws Exception {
+        String name = "JUnitLaunch_" + UUID.randomUUID().toString().replace("-", "");
+        IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(name);
+        projects.add(project);
+        project.create(null);
+        project.open(null);
+        IProjectDescription description = project.getDescription();
+        description.setNatureIds(new String[] { JavaCore.NATURE_ID });
+        project.setDescription(description, null);
+        IJavaProject java = JavaCore.create(project);
+        List<IClasspathEntry> entries = new ArrayList<>();
+        for (String folder : sourceFolders.split(",")) {
+            folders(project.getFolder(folder));
+            entries.add(JavaCore.newSourceEntry(project.getFolder(folder).getFullPath()));
+        }
+        entries.add(JavaRuntime.getDefaultJREContainerEntry());
+        entries.add(JavaCore.newContainerEntry(junitContainer));
+        java.setRawClasspath(entries.toArray(IClasspathEntry[]::new), project.getFullPath().append("bin"), null);
+        Map<String, String> options = java.getOptions(false);
+        JavaCore.setComplianceOptions("21", options);
+        java.setOptions(options);
+        for (var file : files.entrySet()) {
+            IFile target = project.getFile(file.getKey());
+            folders(target.getParent());
+            target.create(new ByteArrayInputStream(file.getValue().getBytes(StandardCharsets.UTF_8)), true, null);
+        }
+        project.build(IncrementalProjectBuilder.FULL_BUILD, null);
+        for (IMarker marker : project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE)) {
+            assertNotEquals(IMarker.SEVERITY_ERROR, marker.getAttribute(IMarker.SEVERITY, 0),
+                    marker.getAttribute(IMarker.MESSAGE, ""));
+        }
+        return name;
+    }
+
+    private static void folders(IContainer container) throws Exception {
+        if (container instanceof IFolder folder && !folder.exists()) {
+            folders(folder.getParent());
+            folder.create(true, true, null);
+        }
+    }
+
+    private static String run(java.util.concurrent.Callable<String> action) throws Exception {
+        ToolExecution.Result result = ToolExecution.capture(action);
+        String output = String.valueOf(result.value());
+        assertFalse(result.isError(), output);
+        return output;
+    }
+
+    private static void assertSummary(String output, int total, int passed, int failed) {
+        assertTrue(output.contains("Summary: Total: " + total + ", Passed: " + passed + ", Failed: " + failed
+                + ", Errors: 0, Skipped: 0"), output);
+    }
+
+    /** The class#method of each executed test, sorted, nested classes written Outer.Inner. */
+    private static List<String> executed(String output) {
+        List<String> names = new ArrayList<>();
+        Matcher matcher = EXECUTED.matcher(output.substring(output.indexOf("All Tests:")));
+        while (matcher.find()) {
+            // The runner reports a nested class as Outer$Inner or Outer.Inner depending on the launch.
+            names.add(matcher.group(1).replace('$', '.') + "#" + matcher.group(2));
+        }
+        return names.stream().sorted().toList();
+    }
+
+    private static String launchId(String output) {
+        Matcher matcher = LAUNCH_ID.matcher(output);
+        assertTrue(matcher.find(), output);
+        UUID.fromString(matcher.group(1));
+        return matcher.group(1);
+    }
+
+    /** The test kind of the configuration behind the launch reported in {@code output}. */
+    private static String testKind(String output) throws Exception {
+        String id = launchId(output);
+        for (ILaunch launch : DebugPlugin.getDefault().getLaunchManager().getLaunches()) {
+            if (id.equals(LaunchHistory.id(launch))) {
+                return launch.getLaunchConfiguration().getAttribute(JUnitLaunchConfigurations.TEST_KIND_ATTRIBUTE, "");
+            }
+        }
+        throw new AssertionError("No launch for " + id);
+    }
+}
