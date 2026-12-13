@@ -136,10 +136,15 @@ public class OrganizeImportsService extends CodeEditingServiceBase {
     /** Organizes imports on a private working copy of the snapshot; nothing is written here. */
     private String organize(FileSnapshot snapshot) throws Exception {
         return writer.editJava(snapshot, copy -> {
-            new OrganizeImportsOperation(copy, null, true, false, true, OrganizeImportsService::firstChoice)
-                    .run(new NullProgressMonitor());
+            organize(copy);
             return null;
         }).source();
+    }
+
+    /** Organizes imports in the buffer of a (private) working copy, taking the first choice for ambiguous types. */
+    void organize(ICompilationUnit workingCopy) throws CoreException {
+        new OrganizeImportsOperation(workingCopy, null, true, false, true, OrganizeImportsService::firstChoice)
+                .run(new NullProgressMonitor());
     }
 
     private static TypeNameMatch[] firstChoice(TypeNameMatch[][] openChoices, ISourceRange[] ranges) {

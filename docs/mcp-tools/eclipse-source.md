@@ -104,7 +104,7 @@ Input schema type: object.
 
 ## writeJava
 
-Writes a code member (method, field, constructor, inner class) into a Java class. Parses the provided source via AST to identify the member type, then replaces an existing member with the same signature or appends it if not found. Automatically runs organize imports afterward. Returns a diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+Writes code members (methods, constructors, fields, member types) into a Java class. Parses the provided source via AST: a method or constructor replaces the declaration with the same erased parameter types (overloads with other parameter types are added, ambiguous matches are refused), a field replaces the variables with the same names (splitting multi-variable declarations), a member type is merged recursively, anything else is appended. A declaration of the target class itself updates its header and merges its body. Nothing is written if any member is refused. Organizes imports in the same write. Returns the actions, a unified diff and any compilation errors. REQUIRES readJava to be called first on the target file.
 
 Hints: destructive.
 
