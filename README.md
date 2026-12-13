@@ -442,6 +442,13 @@ Text edits, `writeJava`/`removeJava`/`removeLines`, formatting, organize imports
 - The file charset and byte order mark are preserved. Text that the charset cannot encode, and files whose bytes are not valid in their charset, are refused instead of being altered.
 - Java tools compute their changes on a private JDT working copy, always discarded, so editors never see intermediate states and a failed edit leaves the file unchanged. Editor reloads skip unsaved documents.
 
+### Removing Java members and lines
+
+- `removeJava` takes comma-separated member names or method signatures (`members`). A plain name selects the field variable or member type with that name, otherwise the method or constructor with that name. An overloaded name is refused with the candidate signatures and lines: give the erased parameter types instead, e.g. `save(int)`, `save(java.util.List<String>)`, `Store(int)` for a constructor or `value()` for a method named like a field. Parameter types may be simple, imported or fully qualified names, with or without parameter names; commas inside parentheses and angle brackets separate parameters, not members. Removing some variables of `int a, b;` keeps the others; a member listed twice is removed once.
+- `removeLines` takes 1-based, inclusive ranges (`1-5,65,100-105`) that all refer to the current file: duplicate, overlapping and adjacent ranges are merged, so `2-4,4-5` removes lines 2 to 5 only. Line `0`, malformed items and lines past the end of the file are refused instead of being skipped or truncated.
+- Both tools resolve everything before writing: an unknown, ambiguous or invalid item refuses the whole call and leaves the file unchanged. Removed lines take their own delimiter with them; CRLF/LF and a missing final newline are kept. Imports are organized in the same single write, and the result lists what was removed followed by a unified diff.
+- CLI impact: scripts that passed an overloaded method name to `removeJava` now get an error listing the overloads and must pass a signature; scripts that relied on out-of-range line numbers being ignored must pass ranges within the file. The tool names and parameters are unchanged.
+
 ## Create Java projects
 
 The `eclipse-ide/createJavaProject` tool creates and opens a new JDT project.

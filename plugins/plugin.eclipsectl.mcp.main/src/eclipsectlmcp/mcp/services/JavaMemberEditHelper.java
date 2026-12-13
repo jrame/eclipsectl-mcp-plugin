@@ -3,19 +3,12 @@ package eclipsectlmcp.mcp.services;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IMember;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.diff.EditList;
 import org.eclipse.jgit.diff.HistogramDiff;
@@ -23,7 +16,7 @@ import org.eclipse.jgit.diff.RawText;
 import org.eclipse.jgit.diff.RawTextComparator;
 
 /**
- * Helpers for structured Java member edits: diffs, compilation errors, member lookup by name and line ranges.
+ * Helpers for structured Java member edits: unified diffs and compilation errors.
  */
 public class JavaMemberEditHelper {
 
@@ -78,42 +71,5 @@ public class JavaMemberEditHelper {
         } catch (CoreException e) {
             return "(could not retrieve compilation errors: " + e.getMessage() + ")";
         }
-    }
-
-    public static IMember findMemberByName(IType type, String name) throws JavaModelException {
-        IField field = type.getField(name);
-        if (field.exists()) return field;
-
-        for (IMethod method : type.getMethods()) {
-            if (method.getElementName().equals(name)) return method;
-        }
-
-        IType inner = type.getType(name);
-        if (inner.exists()) return inner;
-
-        return null;
-    }
-
-    public static List<int[]> parseLineRanges(String spec) {
-        List<int[]> ranges = new ArrayList<>();
-        for (String part : spec.split(",")) {
-            part = part.trim();
-            if (part.contains("-")) {
-                String[] bounds = part.split("-", 2);
-                int start = Integer.parseInt(bounds[0].trim());
-                int end = Integer.parseInt(bounds[1].trim());
-                if (start < 1 || end < start) {
-                    throw new IllegalArgumentException("Error: Invalid line range '" + part + "'.");
-                }
-                ranges.add(new int[] { start, end });
-            } else {
-                int line = Integer.parseInt(part);
-                if (line < 1) {
-                    throw new IllegalArgumentException("Error: Invalid line number '" + part + "'.");
-                }
-                ranges.add(new int[] { line, line });
-            }
-        }
-        return ranges;
     }
 }

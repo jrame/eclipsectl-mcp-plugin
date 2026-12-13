@@ -1,12 +1,8 @@
 package eclipsectlmcp.mcp.services;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.resources.IFile;
@@ -25,7 +21,6 @@ import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jface.text.BadLocationException;
-import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
 
 import jakarta.inject.Inject;
@@ -189,70 +184,20 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
             IProject project = resolveProject(projectName, filePath);
             requireRead(project.getName(), filePath);
             IFile file = resolveFile(project, filePath);
+            IJavaProject javaProject = requireCompilationUnit(project, file, filePath);
 
-            IJavaProject javaProject = JavaCore.create(project);
-            if (javaProject == null || !javaProject.exists()) {
-                throw new RuntimeException("Error: Project '" + project.getName() + "' is not a Java project.");
-            }
-
-            IJavaElement javaElement = JavaCore.create(file);
-            if (!(javaElement instanceof ICompilationUnit)) {
-                throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
-            }
-
-            // Ranges come from a private working copy of the validated snapshot; the result is written once.
+            // Every member is resolved and every removal computed on one parse of the validated snapshot; imports are
+            // organized on a private working copy of the result, and the file is written once (or not at all).
             FileSnapshot snapshot = writer.capture(file);
-            List<String> removed = new ArrayList<>();
-            var edit = writer.editJava(snapshot, cu -> {
-                IType targetType = resolveTargetType(cu, className);
-                if (targetType == null) {
-                    throw new RuntimeException("Error: Could not find class" +
-                            (className != null ? " '" + className + "'" : "") + " in '" + filePath + "'.");
-                }
-
-                String[] memberNames = members.split(",");
-                List<ISourceRange> ranges = new ArrayList<>();
-                for (String memberName : memberNames) {
-                    String name = memberName.trim();
-                    if (name.isEmpty()) continue;
-
-                    IMember found = JavaMemberEditHelper.findMemberByName(targetType, name);
-                    if (found == null) {
-                        throw new RuntimeException("Error: Member '" + name + "' not found in " +
-                                targetType.getElementName() + ".");
-                    }
-
-                    ranges.add(found.getSourceRange());
-                    removed.add(name);
-                }
-
-                IDocument doc = new Document(cu.getSource());
-                ranges.sort((left, right) -> Integer.compare(right.getOffset(), left.getOffset()));
-                for (ISourceRange range : ranges) {
-                    doc.replace(range.getOffset(), range.getLength(), "");
-                }
-                cu.getBuffer().setContents(doc.get());
-                return null;
-            });
-            writer.write(snapshot, edit.source());
-
-            organizeImportsService.organizeImports(projectName, filePath);
-
-            sync.syncExec(() -> {
-                safeOpenEditor(file);
-                refreshEditor(file);
-            });
-
-            String errors = JavaMemberEditHelper.getCompilationErrors(file);
+            JavaMemberRemover.Result removed = JavaMemberRemover.remove(snapshot.text(), className, members,
+                    javaProject.getOptions(true), filePath);
+            String newText = organizeImports(snapshot, removed.source());
+            writer.write(snapshot, newText);
 
             StringBuilder result = new StringBuilder();
-            result.append("Success: Removed ").append(String.join(", ", removed)).append(".\n");
-
-            if (!errors.isEmpty()) {
-                result.append("\nCompilation errors:\n").append(errors);
-            }
-
-            return result.toString();
+            result.append("Success in ").append(removed.typeName()).append(":\n");
+            removed.actions().forEach(action -> result.append(action).append("\n"));
+            return appendDiffAndErrors(result, file, snapshot.text(), newText);
 
         } catch (RuntimeException e) {
             throw e;
@@ -276,68 +221,58 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
             IProject project = resolveProject(projectName, filePath);
             requireRead(project.getName(), filePath);
             IFile file = resolveFile(project, filePath);
+            requireCompilationUnit(project, file, filePath);
 
-            IJavaProject javaProject = JavaCore.create(project);
-            if (javaProject == null || !javaProject.exists()) {
-                throw new RuntimeException("Error: Project '" + project.getName() + "' is not a Java project.");
-            }
-
-            IJavaElement javaElement = JavaCore.create(file);
-            if (!(javaElement instanceof ICompilationUnit)) {
-                throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
-            }
-
+            // The ranges are validated and merged, then removed from the snapshot text in one pass.
             FileSnapshot snapshot = writer.capture(file);
-
-            List<int[]> ranges = JavaMemberEditHelper.parseLineRanges(lines);
-            ranges.sort((a, b) -> b[0] - a[0]);
-
-            IDocument doc = new Document(snapshot.text());
-            List<String> removed = new ArrayList<>();
-
-            for (int[] range : ranges) {
-                int startLine = range[0];
-                int endLine = range[1];
-                int totalLines = doc.getNumberOfLines();
-
-                if (startLine > totalLines) continue;
-                if (endLine > totalLines) endLine = totalLines;
-
-                int startOffset = doc.getLineOffset(startLine - 1);
-                int endOffset;
-                if (endLine >= totalLines) {
-                    endOffset = doc.getLength();
-                } else {
-                    endOffset = doc.getLineOffset(endLine);
-                }
-
-                doc.replace(startOffset, endOffset - startOffset, "");
-                removed.add("lines " + range[0] + "-" + range[1]);
-            }
-
-            writer.write(snapshot, doc.get());
-
-            organizeImportsService.organizeImports(projectName, filePath);
-
-            sync.syncExec(() -> {
-                safeOpenEditor(file);
-                refreshEditor(file);
-            });
-
-            String errors = JavaMemberEditHelper.getCompilationErrors(file);
+            LineRangeRemover.Result removed = LineRangeRemover.remove(snapshot.text(), lines);
+            String newText = organizeImports(snapshot, removed.source());
+            writer.write(snapshot, newText);
 
             StringBuilder result = new StringBuilder();
-            result.append("Success: Removed ").append(String.join(", ", removed)).append(".\n");
+            result.append("Success: Removed ").append(removed.describe()).append(" from ")
+                  .append(file.getFullPath()).append(".\n");
+            return appendDiffAndErrors(result, file, snapshot.text(), newText);
 
-            if (!errors.isEmpty()) {
-                result.append("\nCompilation errors:\n").append(errors);
-            }
-
-            return result.toString();
-
-        } catch (BadLocationException e) {
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
             throw new RuntimeException("Error in removeLines: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
+    }
+
+    private IJavaProject requireCompilationUnit(IProject project, IFile file, String filePath) {
+        IJavaProject javaProject = JavaCore.create(project);
+        if (javaProject == null || !javaProject.exists()) {
+            throw new RuntimeException("Error: Project '" + project.getName() + "' is not a Java project.");
+        }
+        if (!(JavaCore.create(file) instanceof ICompilationUnit)) {
+            throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
+        }
+        return javaProject;
+    }
+
+    /** Organizes imports of {@code source} on a private working copy of the snapshot; nothing is written here. */
+    private String organizeImports(FileSnapshot snapshot, String source) throws Exception {
+        return writer.editJava(snapshot, copy -> {
+            copy.getBuffer().setContents(source);
+            copy.makeConsistent(new NullProgressMonitor());
+            organizeImportsService.organize(copy);
+            return null;
+        }).source();
+    }
+
+    private String appendDiffAndErrors(StringBuilder result, IFile file, String oldText, String newText) {
+        sync.syncExec(() -> {
+            safeOpenEditor(file);
+            refreshEditor(file);
+        });
+        String errors = JavaMemberEditHelper.getCompilationErrors(file);
+        result.append("\nDiff:\n").append(JavaMemberEditHelper.formatDiff(file.getFullPath().toString(), oldText, newText));
+        if (!errors.isEmpty()) {
+            result.append("\nCompilation errors:\n").append(errors);
+        }
+        return result.toString();
     }
 
     public String resetReadGate(String projectName, String filePath) {
@@ -349,30 +284,6 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
         int count = readFiles.size();
         readFiles.clear();
         return "Gate reset for all files (" + count + " entries cleared).";
-    }
-
-    private IType resolveTargetType(ICompilationUnit cu, String className) throws JavaModelException {
-        if (className == null || className.trim().isEmpty()) {
-            IType[] types = cu.getTypes();
-            return types.length > 0 ? types[0] : null;
-        }
-
-        String[] parts = className.split("\\.");
-        IType current = null;
-
-        for (IType t : cu.getTypes()) {
-            if (t.getElementName().equals(parts[0])) {
-                current = t;
-                break;
-            }
-        }
-        if (current == null) return null;
-
-        for (int i = 1; i < parts.length; i++) {
-            current = current.getType(parts[i]);
-            if (current == null || !current.exists()) return null;
-        }
-        return current;
     }
 
     private void appendTypeInfo(StringBuilder sb, IType type, IDocument doc, String indent)

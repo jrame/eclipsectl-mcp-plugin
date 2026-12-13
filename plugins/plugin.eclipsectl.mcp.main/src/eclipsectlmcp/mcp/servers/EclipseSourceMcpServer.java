@@ -71,25 +71,30 @@ public class EclipseSourceMcpServer
         return codeEditingService.writeJava(projectName, filePath, className, newSource);
     }
 
-    @Tool(name="removeJava", description="Removes named members (fields, methods, inner types) from a Java class by name. "
-        + "Automatically runs organize imports afterward. Returns a diff and any compilation errors. "
+    @Tool(name="removeJava", description="Removes members (fields, methods, constructors, member types) from a Java class. "
+        + "A plain name selects the field variable or member type with that name, otherwise the method or constructor with that name; "
+        + "an overloaded name is refused: give the erased parameter types instead (e.g. 'save(int)', 'save(java.util.List<String>)', 'reset()'). "
+        + "Removing some variables of a multi-variable field keeps the others. Nothing is written if any member is unknown or ambiguous. "
+        + "Organizes imports in the same write. Returns the removed members, a unified diff and any compilation errors. "
         + "REQUIRES readJava to be called first on the target file.", type="object", idempotent=true)
     public String removeJava(
         @ToolParam(name="projectName", description="The name of the project. Optional if file path is unique or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="Path to the Java file (e.g., 'src/com/example/MyClass.java')", required=true) String filePath,
         @ToolParam(name="className", description="Target class name for member removal. Use dotted notation for inner classes. Defaults to the primary type if omitted.", required=false) String className,
-        @ToolParam(name="members", description="Comma-separated member names to remove (e.g., 'getData,setData,myField'). Matches fields, methods, or inner types by name.", required=true) String members)
+        @ToolParam(name="members", description="Comma-separated member names or method signatures to remove (e.g., 'myField,getData,save(int, String)'). Commas inside parentheses separate parameter types.", required=true) String members)
     {
         return codeEditingService.removeJava(projectName, filePath, className, members);
     }
 
     @Tool(name="removeLines", description="Removes line ranges from a Java file. "
-        + "Automatically runs organize imports afterward. Returns a diff and any compilation errors. "
+        + "Duplicate, overlapping and adjacent ranges are merged and all ranges refer to the current file; a range past the end of the file "
+        + "or an invalid line number is refused before anything is written. Line endings are preserved. "
+        + "Organizes imports in the same write. Returns the removed lines, a unified diff and any compilation errors. "
         + "REQUIRES readJava to be called first on the target file.", type="object")
     public String removeLines(
         @ToolParam(name="projectName", description="The name of the project. Optional if file path is unique or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="Path to the Java file (e.g., 'src/com/example/MyClass.java')", required=true) String filePath,
-        @ToolParam(name="lines", description="Line ranges to remove (e.g., '1-5,65,100-105'). Lines are 1-based.", required=true) String lines)
+        @ToolParam(name="lines", description="Line ranges to remove (e.g., '1-5,65,100-105'). Lines are 1-based and ranges inclusive.", required=true) String lines)
     {
         return codeEditingService.removeLines(projectName, filePath, lines);
     }

@@ -30,7 +30,6 @@ import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.launching.JavaRuntime;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.osgi.framework.Bundle;
 
@@ -375,8 +374,7 @@ public class SourceServiceTest {
 	}
 
 	@Test
-	@Disabled("Known BadLocationException when removing multiple Java members; pending a fix")
-	public void testRemoveJavaMultipleMembers() {
+	public void testRemoveJavaMultipleMembers() throws Exception {
 		System.out.println("\n" + repeat("=", 60));
 		System.out.println("Test: removeJava - remove multiple members");
 		System.out.println(repeat("=", 60));
@@ -392,6 +390,20 @@ public class SourceServiceTest {
 			assertTrue(result.contains("Success"), "Should report success");
 			assertTrue(result.contains("getValue"), "Should mention getValue");
 			assertTrue(result.contains("setValue"), "Should mention setValue");
+			assertTrue(result.contains("Diff:"), "Should return a diff");
+
+			IFile file = project.getFile("src/com/example/CleanClass.java");
+			try (java.io.InputStream input = file.getContents(true)) {
+				assertEquals("package com.example;\n\n"
+						+ "public class CleanClass {\n"
+						+ "\n"
+						+ "    private int value;\n"
+						+ "\n"
+						+ "    public CleanClass(int value) {\n"
+						+ "        this.value = value;\n"
+						+ "    }\n"
+						+ "}\n", new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+			}
 		} catch (Exception e) {
 			System.out.println("Error: " + e.getMessage());
 			e.printStackTrace();
