@@ -291,8 +291,13 @@ public class MavenServiceTest {
         });
         caller.start();
         assertTrue(executor.started.await(20, TimeUnit.SECONDS));
+        // Job.schedule() swallows an interrupt received while it dispatches job events, so interrupt
+        // only once the caller is really waiting for the build in JobManager.join.
+        assertTrue(awaitFrame(caller, "org.eclipse.core.internal.jobs.JobManager", "join", 20),
+                "the caller must wait for the build in JobManager.join");
         caller.interrupt();
         caller.join(20_000);
+        assertFalse(caller.isAlive(), "the interrupted caller must return");
 
         String text = String.valueOf(result.get().value());
         assertTrue(result.get().isError(), text);
@@ -440,6 +445,19 @@ public class MavenServiceTest {
         IEclipseContext child = context.createChild();
         child.set(MavenBuildExecutor.class, executor);
         return ContextInjectionFactory.make(MavenService.class, child);
+    }
+
+    /** Waits until {@code thread} is executing {@code className.methodName}; false after {@code seconds}. */
+    private static boolean awaitFrame(Thread thread, String className, String methodName, int seconds)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(seconds);
+        while (System.nanoTime() < deadline) {
+            for (StackTraceElement frame : thread.getStackTrace())
+                if (frame.getClassName().equals(className) && frame.getMethodName().equals(methodName))
+                    return true;
+            Thread.sleep(10);
+        }
+        return false;
     }
 
     @FunctionalInterface
