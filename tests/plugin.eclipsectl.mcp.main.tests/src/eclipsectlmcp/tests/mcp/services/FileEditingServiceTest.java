@@ -138,7 +138,7 @@ public class FileEditingServiceTest {
         syncField.setAccessible(true);
         IEclipseContext context = EclipseContextFactory.create();
         context.set(ILog.class, Activator.getDefault().getLog());
-        context.set(UISynchronize.class, (UISynchronize) syncField.get(service));
+        context.set(eclipsectlmcp.tools.UISynchronizeCallable.class, (eclipsectlmcp.tools.UISynchronizeCallable) syncField.get(service));
         context.set(SafeFileWriter.class, racingWriter);
         FileTextEditService racingService = ContextInjectionFactory.make(FileTextEditService.class, context);
         assertThrows(IllegalStateException.class,

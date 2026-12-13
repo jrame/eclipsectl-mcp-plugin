@@ -150,10 +150,11 @@ public class JavaDocServiceTest {
     }
 
     @Test
-    public void testGetJavaDoc_unknownClass() {
-        String result = service.getJavaDoc("com.example.NonExistentClass");
-        assertTrue(result.contains("not available"),
-                "Should indicate javadoc not available. Got: " + result);
+    public void testGetJavaDoc_unknownClass() throws Exception {
+        var result = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.getJavaDoc("com.example.NonExistentClass"));
+        assertTrue(result.isError(), "An unknown type is a business failure: " + result.value());
+        assertTrue(result.value().toString().contains("not found"),
+                "Should indicate the type was not found. Got: " + result.value());
     }
 
     @Test

@@ -105,7 +105,22 @@ public class CoverageExportIntegrationTest {
 		} finally {
 			if (exported != null) Files.deleteIfExists(exported);
 			if (configuration != null) configuration.delete();
-			if (project.exists()) project.delete(true, true, null);
+			deleteProject(project);
+		}
+	}
+
+	/**
+	 * EclEmma analyses the new session in a background job that reads the class files: on Windows it can still hold
+	 * bin/Main.class open for a moment after the tool returned, so the cleanup retries instead of failing the test.
+	 */
+	private static void deleteProject(IProject project) throws Exception {
+		for (int attempt = 1; project.exists(); attempt++) {
+			try {
+				project.delete(true, true, null);
+			} catch (org.eclipse.core.runtime.CoreException e) {
+				if (attempt >= 20) throw e;
+				Thread.sleep(250);
+			}
 		}
 	}
 

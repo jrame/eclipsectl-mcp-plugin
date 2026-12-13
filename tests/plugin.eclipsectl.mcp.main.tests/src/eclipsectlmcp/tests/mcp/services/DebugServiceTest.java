@@ -733,11 +733,19 @@ public class DebugServiceTest {
 		System.out.println("Reset: " + resetResult);
 		assertTrue(resetResult.contains("cleared"), "Should confirm clear: " + resetResult);
 
-		// 7. Evaluate expression (simple variable lookup)
+		// 7. Evaluate expressions with the JDT evaluation engine (not only variable lookups)
 		System.out.println("\n--- Step 7: Evaluate expression ---");
 		String evalResult = service.evaluateExpression("args", 0);
 		System.out.println("Eval 'args': " + evalResult);
 		assertNotNull(evalResult);
+		var computed = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.evaluateExpression("args.length + 2", 0));
+		System.out.println("Eval 'args.length + 2': " + computed.value());
+		assertTrue(!computed.isError() && computed.value().toString().contains("args.length + 2 = 2"),
+				"Should evaluate an arithmetic expression: " + computed.value());
+		var invalid = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.evaluateExpression("args.length +", 0));
+		System.out.println("Eval invalid: " + invalid.value());
+		assertTrue(invalid.isError(), "A compilation error must be reported as an error: " + invalid.value());
+		assertTrue(invalid.value().toString().contains("failed"), "Unexpected: " + invalid.value());
 
 		// 8. Step over
 		System.out.println("\n--- Step 8: Step over ---");

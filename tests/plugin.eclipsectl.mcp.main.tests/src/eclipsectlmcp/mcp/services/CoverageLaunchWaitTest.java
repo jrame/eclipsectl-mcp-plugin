@@ -164,7 +164,8 @@ public class CoverageLaunchWaitTest {
 				service.launchLogService = completedLog(state.equals("timeout"));
 				ToolExecution.Result result = ToolExecution.capture(() -> service.runCoverage("FooNgTest", !state.equals("async")));
 				String text = (String) result.value();
-				assertEquals(state.equals("export-error"), result.isError(), text);
+				// A wait that times out is a failure of the tool call, like a failed export.
+				assertEquals(state.equals("export-error") || state.equals("timeout"), result.isError(), text);
 				assertTrue(text.contains("Tests (JUnit): run: 12, failed: 3, skipped: 2"), text);
 				assertEquals(!terminated, text.contains("(in progress)"), text);
 				if (state.equals("completed")) assertTrue(text.contains("Coverage session: .logs/eclipsectl/test.exec"), text);

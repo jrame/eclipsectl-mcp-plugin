@@ -145,15 +145,15 @@ public class TypedToolHttpTest
         });
     }
 
-    private static McpSchema.CallToolResult call(McpSyncClient client, String tool, Map<String, Object> args) {
+    static McpSchema.CallToolResult call(McpSyncClient client, String tool, Map<String, Object> args) {
         return client.callTool(McpSchema.CallToolRequest.builder().name(tool).arguments(args).build());
     }
 
-    private static String text(McpSchema.CallToolResult result) {
+    static String text(McpSchema.CallToolResult result) {
         return ((McpSchema.TextContent) result.content().getFirst()).text();
     }
 
-    private static void withClient(Object tools, String endpoint, Consumer<McpSyncClient> assertions) throws Exception {
+    static void withClient(Object tools, String endpoint, Consumer<McpSyncClient> assertions) throws Exception {
         var temp = Files.createTempDirectory("eclipsectl-typed-http-");
         var tomcat = new Tomcat();
         tomcat.setBaseDir(temp.toString());
