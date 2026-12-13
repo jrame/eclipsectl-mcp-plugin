@@ -434,7 +434,13 @@ Contributions are welcome! Please feel free to submit issues or pull requests.
 
 Text replacements preserve untouched CRLF, LF and mixed line endings and do not add a final newline. Line replacement and insertion use the adjacent delimiter when a separator is needed; supplied content keeps its own delimiters. Line ranges are 1-based and inclusive and must be within the file; insertion accepts lines 1 through line-count + 1 (append). An empty file has one editable line.
 
-Disk edits refuse files with unsaved editor or connected text-buffer changes. Save or discard those changes before retrying. Files with external changes or changes since the edit snapshot are refused; refresh and review them before retrying. Writes retain Eclipse local history and do not force overwrites. Editor reloads skip unsaved documents.
+Text edits, `writeJava`/`removeJava`/`removeLines`, formatting, organize imports, code generation, `searchAndReplace`, file and line deletion, local-history undo and file creation share one guarded write path (Java refactorings use the same file snapshots, see their preview/apply checks above):
+
+- Files with unsaved changes in an editor, a connected text buffer or a JDT working copy are refused; save or discard those changes before retrying. `refreshAndSave` reports such files instead of discarding the unsaved text.
+- Files with unrefreshed external changes, or changed since the tool read them (modification stamp, location, charset or SHA-256 of the bytes), are refused; refresh and review them before retrying. The check and the write happen atomically under the file's Eclipse scheduling rule.
+- Writes keep Eclipse local history (deletions too) and never force overwrites; read-only files go through Eclipse's `validateEdit`. An undo is itself kept in history, so it can be undone. File creation never replaces an unrefreshed file already on disk.
+- The file charset and byte order mark are preserved. Text that the charset cannot encode, and files whose bytes are not valid in their charset, are refused instead of being altered.
+- Java tools compute their changes on a private JDT working copy, always discarded, so editors never see intermediate states and a failed edit leaves the file unchanged. Editor reloads skip unsaved documents.
 
 ## Create Java projects
 

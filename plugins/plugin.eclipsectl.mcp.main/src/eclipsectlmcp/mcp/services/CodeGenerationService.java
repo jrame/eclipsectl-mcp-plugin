@@ -9,7 +9,6 @@ import java.util.Objects;
 
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IPath;
@@ -44,6 +43,9 @@ public class CodeGenerationService {
 
     @Inject
     private ILog logger;
+
+    @Inject
+    private SafeFileWriter writer;
 
     /**
      * Generates getter and/or setter methods for fields in a Java class.
@@ -88,71 +90,69 @@ public class CodeGenerationService {
                 return ToolExecution.error("Error: Could not resolve Java compilation unit for file: " + filePath);
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
+            // Generate on a private working copy of a validated snapshot, then write it back atomically.
+            FileSnapshot snapshot = writer.capture(file);
+            var edit = writer.editJava(snapshot, compilationUnit -> {
+                // Find the type
+                IType type = findType(compilationUnit, className);
+                if (type == null) {
+                    return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
+                }
 
-            // Find the type
-            IType type = findType(compilationUnit, className);
-            if (type == null) {
-                return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
-            }
+                // Get fields
+                IField[] allFields = type.getFields();
+                if (allFields.length == 0) {
+                    return "No fields found in class '" + type.getElementName() + "'.";
+                }
 
-            // Get fields
-            IField[] allFields = type.getFields();
-            if (allFields.length == 0) {
-                return "No fields found in class '" + type.getElementName() + "'.";
-            }
+                // Filter fields if specific names provided
+                IField[] fields = filterFields(allFields, fieldNames);
+                if (fields.length == 0) {
+                    return ToolExecution.error("Error: No matching fields found. Available fields: " + Arrays.toString(Arrays.stream(allFields).map(IField::getElementName).toArray()));
+                }
 
-            // Filter fields if specific names provided
-            IField[] fields = filterFields(allFields, fieldNames);
-            if (fields.length == 0) {
-                return ToolExecution.error("Error: No matching fields found. Available fields: " + Arrays.toString(Arrays.stream(allFields).map(IField::getElementName).toArray()));
-            }
+                // Generate methods
+                List<GeneratedMethodInfo> generated = new ArrayList<>();
+                int insertPosition = determineInsertPosition(type, insertionPoint);
 
-            // Generate methods
-            List<GeneratedMethodInfo> generated = new ArrayList<>();
-            int insertPosition = determineInsertPosition(type, insertionPoint);
+                for (IField field : fields) {
+                    String fieldName = field.getElementName();
 
-            for (IField field : fields) {
-                String fieldName = field.getElementName();
+                    // Generate getter
+                    if (generateGetters) {
+                        if (hasGetter(type, field)) {
+                            logger.info("Getter already exists for field: " + fieldName);
+                        } else {
+                            String getter = generateGetterSource(field, type);
+                            if (getter != null) {
+                                insertMethod(type, getter, insertPosition);
+                                generated.add(new GeneratedMethodInfo("getter", fieldName, getGetterName(field)));
+                            }
+                        }
+                    }
 
-                // Generate getter
-                if (generateGetters) {
-                    if (hasGetter(type, field)) {
-                        logger.info("Getter already exists for field: " + fieldName);
-                    } else {
-                        String getter = generateGetterSource(field, type);
-                        if (getter != null) {
-                            insertMethod(type, getter, insertPosition);
-                            generated.add(new GeneratedMethodInfo("getter", fieldName, getGetterName(field)));
+                    // Generate setter
+                    if (generateSetters) {
+                        if (hasSetter(type, field)) {
+                            logger.info("Setter already exists for field: " + fieldName);
+                        } else {
+                            String setter = generateSetterSource(field, type);
+                            if (setter != null) {
+                                insertMethod(type, setter, insertPosition);
+                                generated.add(new GeneratedMethodInfo("setter", fieldName, getSetterName(field)));
+                            }
                         }
                     }
                 }
 
-                // Generate setter
-                if (generateSetters) {
-                    if (hasSetter(type, field)) {
-                        logger.info("Setter already exists for field: " + fieldName);
-                    } else {
-                        String setter = generateSetterSource(field, type);
-                        if (setter != null) {
-                            insertMethod(type, setter, insertPosition);
-                            generated.add(new GeneratedMethodInfo("setter", fieldName, getSetterName(field)));
-                        }
-                    }
+                if (generated.isEmpty()) {
+                    return "No methods generated. All getters/setters already exist for the specified fields.";
                 }
-            }
 
-            if (generated.isEmpty()) {
-                return "No methods generated. All getters/setters already exist for the specified fields.";
-            }
-
-            // Save the compilation unit
-            compilationUnit.save(new NullProgressMonitor(), true);
-
-            // Refresh the file
-            file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-
-            return formatGenerationResult(type, generated, fields);
+                return formatGenerationResult(type, generated, fields);
+            });
+            writer.write(snapshot, edit.source());
+            return edit.value();
 
         } catch (Exception e) {
             logger.error("Error generating getters/setters", e);
@@ -378,79 +378,77 @@ public class CodeGenerationService {
                 return ToolExecution.error("Error: Could not resolve Java compilation unit for file: " + filePath);
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
+            // Generate on a private working copy of a validated snapshot, then write it back atomically.
+            FileSnapshot snapshot = writer.capture(file);
+            var edit = writer.editJava(snapshot, compilationUnit -> {
+                // Find the type
+                IType type = findType(compilationUnit, className);
+                if (type == null) {
+                    return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
+                }
 
-            // Find the type
-            IType type = findType(compilationUnit, className);
-            if (type == null) {
-                return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
-            }
+                // Get fields
+                IField[] allFields = type.getFields();
+                if (allFields.length == 0) {
+                    return "No fields found in class '" + type.getElementName() + "'.";
+                }
 
-            // Get fields
-            IField[] allFields = type.getFields();
-            if (allFields.length == 0) {
-                return "No fields found in class '" + type.getElementName() + "'.";
-            }
+                // Filter fields if specific names provided
+                IField[] fields = filterFields(allFields, fieldNames);
+                if (fields.length == 0) {
+                    return ToolExecution.error("Error: No matching fields found. Available fields: " + Arrays.toString(Arrays.stream(allFields).map(IField::getElementName).toArray()));
+                }
 
-            // Filter fields if specific names provided
-            IField[] fields = filterFields(allFields, fieldNames);
-            if (fields.length == 0) {
-                return ToolExecution.error("Error: No matching fields found. Available fields: " + Arrays.toString(Arrays.stream(allFields).map(IField::getElementName).toArray()));
-            }
+                // Generate methods
+                List<GeneratedMethodInfo> generated = new ArrayList<>();
 
-            // Generate methods
-            List<GeneratedMethodInfo> generated = new ArrayList<>();
-
-            // Generate toString
-            if (generateToString) {
-                if (hasMethod(type, "toString", 0)) {
-                    logger.info("toString method already exists");
-                } else {
-                    String toStringMethod = generateToStringSource(type, fields);
-                    if (toStringMethod != null) {
-                        insertMethod(type, toStringMethod, -1);
-                        generated.add(new GeneratedMethodInfo("toString", "", "toString"));
+                // Generate toString
+                if (generateToString) {
+                    if (hasMethod(type, "toString", 0)) {
+                        logger.info("toString method already exists");
+                    } else {
+                        String toStringMethod = generateToStringSource(type, fields);
+                        if (toStringMethod != null) {
+                            insertMethod(type, toStringMethod, -1);
+                            generated.add(new GeneratedMethodInfo("toString", "", "toString"));
+                        }
                     }
                 }
-            }
 
-            // Generate equals
-            if (generateEquals) {
-                if (hasMethod(type, "equals", 1)) {
-                    logger.info("equals method already exists");
-                } else {
-                    String equalsMethod = generateEqualsSource(type, fields);
-                    if (equalsMethod != null) {
-                        insertMethod(type, equalsMethod, -1);
-                        generated.add(new GeneratedMethodInfo("equals", "", "equals"));
+                // Generate equals
+                if (generateEquals) {
+                    if (hasMethod(type, "equals", 1)) {
+                        logger.info("equals method already exists");
+                    } else {
+                        String equalsMethod = generateEqualsSource(type, fields);
+                        if (equalsMethod != null) {
+                            insertMethod(type, equalsMethod, -1);
+                            generated.add(new GeneratedMethodInfo("equals", "", "equals"));
+                        }
                     }
                 }
-            }
 
-            // Generate hashCode
-            if (generateHashCode) {
-                if (hasMethod(type, "hashCode", 0)) {
-                    logger.info("hashCode method already exists");
-                } else {
-                    String hashCodeMethod = generateHashCodeSource(type, fields);
-                    if (hashCodeMethod != null) {
-                        insertMethod(type, hashCodeMethod, -1);
-                        generated.add(new GeneratedMethodInfo("hashCode", "", "hashCode"));
+                // Generate hashCode
+                if (generateHashCode) {
+                    if (hasMethod(type, "hashCode", 0)) {
+                        logger.info("hashCode method already exists");
+                    } else {
+                        String hashCodeMethod = generateHashCodeSource(type, fields);
+                        if (hashCodeMethod != null) {
+                            insertMethod(type, hashCodeMethod, -1);
+                            generated.add(new GeneratedMethodInfo("hashCode", "", "hashCode"));
+                        }
                     }
                 }
-            }
 
-            if (generated.isEmpty()) {
-                return "No methods generated. All requested methods already exist.";
-            }
+                if (generated.isEmpty()) {
+                    return "No methods generated. All requested methods already exist.";
+                }
 
-            // Save the compilation unit
-            compilationUnit.save(new NullProgressMonitor(), true);
-
-            // Refresh the file
-            file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-
-            return formatToStringEqualsHashCodeResult(type, generated, fields);
+                return formatToStringEqualsHashCodeResult(type, generated, fields);
+            });
+            writer.write(snapshot, edit.source());
+            return edit.value();
 
         } catch (Exception e) {
             logger.error("Error generating toString/equals/hashCode", e);
@@ -492,47 +490,45 @@ public class CodeGenerationService {
                 return ToolExecution.error("Error: Could not resolve Java compilation unit for file: " + filePath);
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
-
-            // Find the type
-            IType type = findType(compilationUnit, className);
-            if (type == null) {
-                return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
-            }
-
-            // Get unimplemented methods
-            List<IMethod> methodsToImplement = findUnimplementedMethods(type, methodNames);
-
-            if (methodsToImplement.isEmpty()) {
-                if (methodNames == null || methodNames.isEmpty()) {
-                    return "No unimplemented methods found in class '" + type.getElementName() + "'.";
-                } else {
-                    return ToolExecution.error("Error: No matching unimplemented methods found for: " + String.join(", ", methodNames));
+            // Generate on a private working copy of a validated snapshot, then write it back atomically.
+            FileSnapshot snapshot = writer.capture(file);
+            var edit = writer.editJava(snapshot, compilationUnit -> {
+                // Find the type
+                IType type = findType(compilationUnit, className);
+                if (type == null) {
+                    return ToolExecution.error("Error: Could not find class" + (className != null ? " '" + className + "'" : "") + " in file: " + filePath);
                 }
-            }
 
-            // Generate implementations
-            List<GeneratedMethodInfo> generated = new ArrayList<>();
+                // Get unimplemented methods
+                List<IMethod> methodsToImplement = findUnimplementedMethods(type, methodNames);
 
-            for (IMethod method : methodsToImplement) {
-                String methodImpl = generateMethodImplementation(type, method);
-                if (methodImpl != null) {
-                    insertMethod(type, methodImpl, -1);
-                    generated.add(new GeneratedMethodInfo("implementation", "", method.getElementName()));
+                if (methodsToImplement.isEmpty()) {
+                    if (methodNames == null || methodNames.isEmpty()) {
+                        return "No unimplemented methods found in class '" + type.getElementName() + "'.";
+                    } else {
+                        return ToolExecution.error("Error: No matching unimplemented methods found for: " + String.join(", ", methodNames));
+                    }
                 }
-            }
 
-            if (generated.isEmpty()) {
-                return "No methods implemented.";
-            }
+                // Generate implementations
+                List<GeneratedMethodInfo> generated = new ArrayList<>();
 
-            // Save the compilation unit
-            compilationUnit.save(new NullProgressMonitor(), true);
+                for (IMethod method : methodsToImplement) {
+                    String methodImpl = generateMethodImplementation(type, method);
+                    if (methodImpl != null) {
+                        insertMethod(type, methodImpl, -1);
+                        generated.add(new GeneratedMethodInfo("implementation", "", method.getElementName()));
+                    }
+                }
 
-            // Refresh the file
-            file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
+                if (generated.isEmpty()) {
+                    return "No methods implemented.";
+                }
 
-            return formatImplementationResult(type, generated);
+                return formatImplementationResult(type, generated);
+            });
+            writer.write(snapshot, edit.source());
+            return edit.value();
 
         } catch (Exception e) {
             logger.error("Error implementing/overriding methods", e);

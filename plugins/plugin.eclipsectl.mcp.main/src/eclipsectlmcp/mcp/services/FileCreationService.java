@@ -1,7 +1,5 @@
 package eclipsectlmcp.mcp.services;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.Charset;
 import java.util.Objects;
 
 import org.eclipse.core.resources.IContainer;
@@ -140,9 +138,8 @@ public class FileCreationService extends CodeEditingServiceBase
 	        {
 	            ResourceUtilities.createFolderHierarchy((IFolder) parent);
 	        }
-	        ByteArrayInputStream source = new ByteArrayInputStream(content.getBytes(Charset.forName( project.getDefaultCharset() )));
-			file.create(source, true, null);
-	        file.getParent().refreshLocal(IResource.DEPTH_ONE, null);
+	        // No forced creation: an unrefreshed file already on disk is reported instead of overwritten.
+	        writer.create(file, content, project.getDefaultCharset());
 
 	        sync.syncExec(() -> {
 	        	safeOpenEditor(file);

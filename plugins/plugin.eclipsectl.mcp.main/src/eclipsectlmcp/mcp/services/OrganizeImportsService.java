@@ -5,7 +5,6 @@ import java.util.Objects;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.e4.core.di.annotations.Creatable;
@@ -16,7 +15,6 @@ import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.ISourceRange;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation;
-import org.eclipse.jdt.core.manipulation.OrganizeImportsOperation.IChooseImportQuery;
 import org.eclipse.jdt.core.search.TypeNameMatch;
 
 /**
@@ -55,49 +53,16 @@ public class OrganizeImportsService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for file '" + filePath + "'.");
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
-
             sync.syncExec(() -> {
                 safeOpenEditor(file);
                 refreshEditor(file);
             });
 
-            String originalSource = compilationUnit.getSource();
-            String originalImports = extractImportSection(originalSource);
-
-            IChooseImportQuery chooseImportQuery = new IChooseImportQuery() {
-                @Override
-                public TypeNameMatch[] chooseImports(TypeNameMatch[][] openChoices, ISourceRange[] ranges) {
-                    TypeNameMatch[] result = new TypeNameMatch[openChoices.length];
-                    for (int i = 0; i < openChoices.length; i++) {
-                        if (openChoices[i].length > 0) {
-                            result[i] = openChoices[i][0];
-                        }
-                    }
-                    return result;
-                }
-            };
-
-            org.eclipse.core.runtime.IProgressMonitor monitor = new NullProgressMonitor();
-            OrganizeImportsOperation operation = new OrganizeImportsOperation(
-                compilationUnit,
-                null,
-                true,
-                true,
-                true,
-                chooseImportQuery
-            );
-
-            operation.run(monitor);
-
-            compilationUnit.getResource().refreshLocal(IResource.DEPTH_ZERO, monitor);
-
-            String newSource = compilationUnit.getSource();
+            FileSnapshot snapshot = writer.capture(file);
+            String originalImports = extractImportSection(snapshot.text());
+            String newSource = organize(snapshot);
+            writer.write(snapshot, newSource);
             String newImports = extractImportSection(newSource);
-
-            sync.asyncExec(() -> {
-                refreshEditor(file);
-            });
 
             StringBuilder result = new StringBuilder();
             result.append("Success: Imports organized in file '").append(filePath).append("'.\n");
@@ -109,7 +74,9 @@ public class OrganizeImportsService extends CodeEditingServiceBase {
             }
 
             return result.toString();
-        } catch (CoreException e) {
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
             throw new RuntimeException("Error during organize imports: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }
@@ -140,41 +107,13 @@ public class OrganizeImportsService extends CodeEditingServiceBase {
                 return "No Java files found in package '" + packageName + "'.";
             }
 
-            org.eclipse.core.runtime.IProgressMonitor monitor = new NullProgressMonitor();
             int processedCount = 0;
             int changedCount = 0;
 
-            IChooseImportQuery chooseImportQuery = new IChooseImportQuery() {
-                @Override
-                public TypeNameMatch[] chooseImports(TypeNameMatch[][] openChoices, ISourceRange[] ranges) {
-                    TypeNameMatch[] result = new TypeNameMatch[openChoices.length];
-                    for (int i = 0; i < openChoices.length; i++) {
-                        if (openChoices[i].length > 0) {
-                            result[i] = openChoices[i][0];
-                        }
-                    }
-                    return result;
-                }
-            };
-
             for (ICompilationUnit cu : compilationUnits) {
                 try {
-                    String originalSource = cu.getSource();
-
-                    OrganizeImportsOperation operation = new OrganizeImportsOperation(
-                        cu,
-                        null,
-                        true,
-                        true,
-                        true,
-                        chooseImportQuery
-                    );
-
-                    operation.run(monitor);
-                    cu.getResource().refreshLocal(IResource.DEPTH_ZERO, monitor);
-
-                    String newSource = cu.getSource();
-                    if (!originalSource.equals(newSource)) {
+                    FileSnapshot snapshot = writer.capture((IFile) cu.getResource());
+                    if (writer.write(snapshot, organize(snapshot))) {
                         changedCount++;
                     }
                     processedCount++;
@@ -192,6 +131,25 @@ public class OrganizeImportsService extends CodeEditingServiceBase {
         } catch (CoreException e) {
             throw new RuntimeException("Error during organize imports: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
+    }
+
+    /** Organizes imports on a private working copy of the snapshot; nothing is written here. */
+    private String organize(FileSnapshot snapshot) throws Exception {
+        return writer.editJava(snapshot, copy -> {
+            new OrganizeImportsOperation(copy, null, true, false, true, OrganizeImportsService::firstChoice)
+                    .run(new NullProgressMonitor());
+            return null;
+        }).source();
+    }
+
+    private static TypeNameMatch[] firstChoice(TypeNameMatch[][] openChoices, ISourceRange[] ranges) {
+        TypeNameMatch[] result = new TypeNameMatch[openChoices.length];
+        for (int i = 0; i < openChoices.length; i++) {
+            if (openChoices[i].length > 0) {
+                result[i] = openChoices[i][0];
+            }
+        }
+        return result;
     }
 
     private String extractImportSection(String source) {

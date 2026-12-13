@@ -11,7 +11,6 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.e4.core.di.annotations.Creatable;
@@ -132,121 +131,117 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
             }
 
-            ICompilationUnit cu = (ICompilationUnit) javaElement;
-            cu.becomeWorkingCopy(new NullProgressMonitor());
-
-
-            IType targetType = resolveTargetType(cu, className);
-            if (targetType == null) {
-                throw new RuntimeException("Error: Could not find class" +
-                        (className != null ? " '" + className + "'" : "") + " in '" + filePath + "'.");
-            }
-
-            List<ParsedMember> parsedMembers = JavaMemberEditHelper.parseNewSource(newSource);
-
-            StringBuilder actions = new StringBuilder();
-
-            // Check if first parsed member is a type matching the target class
-            // If so, it means user wrapped source in a class declaration → update header + merge body
-            if (!parsedMembers.isEmpty() && "type".equals(parsedMembers.get(0).kind)
-                    && parsedMembers.get(0).name.equals(targetType.getElementName())) {
-                ParsedMember classDecl = parsedMembers.remove(0);
-                // Update the class header (javadoc + declaration)
-                String newHeader = JavaMemberEditHelper.extractTypeHeader(classDecl.source);
-                String existingHeader = JavaMemberEditHelper.extractTypeHeader(targetType.getSource());
-                ISourceRange typeRange = targetType.getSourceRange();
-                IDocument doc = new Document(cu.getSource());
-                doc.replace(typeRange.getOffset(), existingHeader.length(), newHeader);
-                cu.getBuffer().setContents(doc.get());
-                cu.save(new NullProgressMonitor(), true);
-                actions.append("Updated header of '").append(classDecl.name).append("'\n");
-
-                // Parse body members and prepend them to the list for merging
-                String body = JavaMemberEditHelper.extractTypeBody(classDecl.source);
-                if (!body.isEmpty()) {
-                    List<ParsedMember> bodyMembers = JavaMemberEditHelper.parseNewSource(body);
-                    parsedMembers.addAll(0, bodyMembers);
+            // Merge on a private working copy (cu.save() only reconciles it), then write the result once.
+            FileSnapshot snapshot = writer.capture(file);
+            var edit = writer.editJava(snapshot, cu -> {
+                IType targetType = resolveTargetType(cu, className);
+                if (targetType == null) {
+                    throw new RuntimeException("Error: Could not find class" +
+                            (className != null ? " '" + className + "'" : "") + " in '" + filePath + "'.");
                 }
-            }
 
-            for (ParsedMember parsed : parsedMembers) {
-                // Re-resolve targetType each iteration (source may have changed)
-                cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-                cu = (ICompilationUnit) JavaCore.create(file);
-                IType currentType = resolveTargetType(cu, className);
+                List<ParsedMember> parsedMembers = JavaMemberEditHelper.parseNewSource(newSource);
 
-                IMember existingMember = JavaMemberEditHelper.findExistingMember(currentType, parsed);
+                StringBuilder actions = new StringBuilder();
 
-                if (existingMember != null && "type".equals(parsed.kind)) {
-                    // Inner type: recursive merge
-                    IType existingInner = (IType) existingMember;
-                    String newHeader = JavaMemberEditHelper.extractTypeHeader(parsed.source);
-                    String existingHeader = JavaMemberEditHelper.extractTypeHeader(existingInner.getSource());
-                    ISourceRange innerRange = existingInner.getSourceRange();
+                // Check if first parsed member is a type matching the target class
+                // If so, it means user wrapped source in a class declaration → update header + merge body
+                if (!parsedMembers.isEmpty() && "type".equals(parsedMembers.get(0).kind)
+                        && parsedMembers.get(0).name.equals(targetType.getElementName())) {
+                    ParsedMember classDecl = parsedMembers.remove(0);
+                    // Update the class header (javadoc + declaration)
+                    String newHeader = JavaMemberEditHelper.extractTypeHeader(classDecl.source);
+                    String existingHeader = JavaMemberEditHelper.extractTypeHeader(targetType.getSource());
+                    ISourceRange typeRange = targetType.getSourceRange();
                     IDocument doc = new Document(cu.getSource());
-                    doc.replace(innerRange.getOffset(), existingHeader.length(), newHeader);
+                    doc.replace(typeRange.getOffset(), existingHeader.length(), newHeader);
                     cu.getBuffer().setContents(doc.get());
                     cu.save(new NullProgressMonitor(), true);
-                    actions.append("Updated header of inner type '").append(parsed.name).append("'\n");
+                    actions.append("Updated header of '").append(classDecl.name).append("'\n");
 
-                    String innerBody = JavaMemberEditHelper.extractTypeBody(parsed.source);
-                    if (!innerBody.isEmpty()) {
-                        List<ParsedMember> innerMembers = JavaMemberEditHelper.parseNewSource(innerBody);
-                        for (ParsedMember innerParsed : innerMembers) {
-                            cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-                            cu = (ICompilationUnit) JavaCore.create(file);
-                            IType refreshedInner = resolveTargetType(cu,
-                                (className != null ? className + "." : currentType.getElementName() + ".") + parsed.name);
+                    // Parse body members and prepend them to the list for merging
+                    String body = JavaMemberEditHelper.extractTypeBody(classDecl.source);
+                    if (!body.isEmpty()) {
+                        List<ParsedMember> bodyMembers = JavaMemberEditHelper.parseNewSource(body);
+                        parsedMembers.addAll(0, bodyMembers);
+                    }
+                }
 
-                            IMember innerExisting = JavaMemberEditHelper.findExistingMember(refreshedInner, innerParsed);
-                            if (innerExisting != null) {
-                                ISourceRange r = innerExisting.getSourceRange();
-                                doc = new Document(cu.getSource());
-                                doc.replace(r.getOffset(), r.getLength(), innerParsed.source);
-                                cu.getBuffer().setContents(doc.get());
-                                cu.save(new NullProgressMonitor(), true);
-                                actions.append("Replaced ").append(innerParsed.kind).append(" '")
-                                       .append(parsed.name).append(".").append(innerParsed.name).append("'\n");
-                            } else {
-                                String innerTypeSource = refreshedInner.getSource();
-                                ISourceRange innerTypeRange = refreshedInner.getSourceRange();
-                                int lastBrace = innerTypeSource.lastIndexOf('}');
-                                int insertOff = innerTypeRange.getOffset() + lastBrace;
-                                doc = new Document(cu.getSource());
-                                doc.replace(insertOff, 0, "\n" + innerParsed.source + "\n");
-                                cu.getBuffer().setContents(doc.get());
-                                cu.save(new NullProgressMonitor(), true);
-                                actions.append("Added ").append(innerParsed.kind).append(" '")
-                                       .append(parsed.name).append(".").append(innerParsed.name).append("'\n");
+                for (ParsedMember parsed : parsedMembers) {
+                    // Re-resolve targetType each iteration (source may have changed)
+                    IType currentType = resolveTargetType(cu, className);
+
+                    IMember existingMember = JavaMemberEditHelper.findExistingMember(currentType, parsed);
+
+                    if (existingMember != null && "type".equals(parsed.kind)) {
+                        // Inner type: recursive merge
+                        IType existingInner = (IType) existingMember;
+                        String newHeader = JavaMemberEditHelper.extractTypeHeader(parsed.source);
+                        String existingHeader = JavaMemberEditHelper.extractTypeHeader(existingInner.getSource());
+                        ISourceRange innerRange = existingInner.getSourceRange();
+                        IDocument doc = new Document(cu.getSource());
+                        doc.replace(innerRange.getOffset(), existingHeader.length(), newHeader);
+                        cu.getBuffer().setContents(doc.get());
+                        cu.save(new NullProgressMonitor(), true);
+                        actions.append("Updated header of inner type '").append(parsed.name).append("'\n");
+
+                        String innerBody = JavaMemberEditHelper.extractTypeBody(parsed.source);
+                        if (!innerBody.isEmpty()) {
+                            List<ParsedMember> innerMembers = JavaMemberEditHelper.parseNewSource(innerBody);
+                            for (ParsedMember innerParsed : innerMembers) {
+                                IType refreshedInner = resolveTargetType(cu,
+                                    (className != null ? className + "." : currentType.getElementName() + ".") + parsed.name);
+
+                                IMember innerExisting = JavaMemberEditHelper.findExistingMember(refreshedInner, innerParsed);
+                                if (innerExisting != null) {
+                                    ISourceRange r = innerExisting.getSourceRange();
+                                    doc = new Document(cu.getSource());
+                                    doc.replace(r.getOffset(), r.getLength(), innerParsed.source);
+                                    cu.getBuffer().setContents(doc.get());
+                                    cu.save(new NullProgressMonitor(), true);
+                                    actions.append("Replaced ").append(innerParsed.kind).append(" '")
+                                           .append(parsed.name).append(".").append(innerParsed.name).append("'\n");
+                                } else {
+                                    String innerTypeSource = refreshedInner.getSource();
+                                    ISourceRange innerTypeRange = refreshedInner.getSourceRange();
+                                    int lastBrace = innerTypeSource.lastIndexOf('}');
+                                    int insertOff = innerTypeRange.getOffset() + lastBrace;
+                                    doc = new Document(cu.getSource());
+                                    doc.replace(insertOff, 0, "\n" + innerParsed.source + "\n");
+                                    cu.getBuffer().setContents(doc.get());
+                                    cu.save(new NullProgressMonitor(), true);
+                                    actions.append("Added ").append(innerParsed.kind).append(" '")
+                                           .append(parsed.name).append(".").append(innerParsed.name).append("'\n");
+                                }
                             }
                         }
-                    }
-                } else if (existingMember != null) {
-                    ISourceRange range = existingMember.getSourceRange();
-                    IDocument doc = new Document(cu.getSource());
-                    doc.replace(range.getOffset(), range.getLength(), parsed.source);
-                    cu.getBuffer().setContents(doc.get());
-                    cu.save(new NullProgressMonitor(), true);
-                    actions.append("Replaced ").append(parsed.kind).append(" '").append(parsed.name).append("'\n");
-                } else {
-                    String typeSource = currentType.getSource();
-                    ISourceRange typeRange = currentType.getSourceRange();
-                    int lastBrace = typeSource.lastIndexOf('}');
-                    if (lastBrace < 0) {
-                        throw new RuntimeException("Error: Could not find closing brace of class '" + currentType.getElementName() + "'.");
-                    }
-                    int insertOffset = typeRange.getOffset() + lastBrace;
+                    } else if (existingMember != null) {
+                        ISourceRange range = existingMember.getSourceRange();
+                        IDocument doc = new Document(cu.getSource());
+                        doc.replace(range.getOffset(), range.getLength(), parsed.source);
+                        cu.getBuffer().setContents(doc.get());
+                        cu.save(new NullProgressMonitor(), true);
+                        actions.append("Replaced ").append(parsed.kind).append(" '").append(parsed.name).append("'\n");
+                    } else {
+                        String typeSource = currentType.getSource();
+                        ISourceRange typeRange = currentType.getSourceRange();
+                        int lastBrace = typeSource.lastIndexOf('}');
+                        if (lastBrace < 0) {
+                            throw new RuntimeException("Error: Could not find closing brace of class '" + currentType.getElementName() + "'.");
+                        }
+                        int insertOffset = typeRange.getOffset() + lastBrace;
 
-                    IDocument doc = new Document(cu.getSource());
-                    doc.replace(insertOffset, 0, "\n" + parsed.source + "\n");
-                    cu.getBuffer().setContents(doc.get());
-                    cu.save(new NullProgressMonitor(), true);
-                    actions.append("Added ").append(parsed.kind).append(" '").append(parsed.name).append("'\n");
+                        IDocument doc = new Document(cu.getSource());
+                        doc.replace(insertOffset, 0, "\n" + parsed.source + "\n");
+                        cu.getBuffer().setContents(doc.get());
+                        cu.save(new NullProgressMonitor(), true);
+                        actions.append("Added ").append(parsed.kind).append(" '").append(parsed.name).append("'\n");
+                    }
                 }
-            }
 
-            cu.commitWorkingCopy(true, new NullProgressMonitor());
-            cu.discardWorkingCopy();
+                return "Success in " + targetType.getFullyQualifiedName() + ":\n" + actions;
+            });
+            writer.write(snapshot, edit.source());
 
             organizeImportsService.organizeImports(projectName, filePath);
 
@@ -255,14 +250,10 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 refreshEditor(file);
             });
 
-            cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-            cu = (ICompilationUnit) JavaCore.create(file);
-
             String errors = JavaMemberEditHelper.getCompilationErrors(file);
 
             StringBuilder result = new StringBuilder();
-            result.append("Success in ").append(targetType.getFullyQualifiedName()).append(":\n");
-            result.append(actions);
+            result.append(edit.value());
 
             if (!errors.isEmpty()) {
                 result.append("\nCompilation errors:\n").append(errors);
@@ -270,7 +261,9 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
 
             return result.toString();
 
-        } catch (CoreException | BadLocationException e) {
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
             throw new RuntimeException("Error in writeJava: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }
@@ -301,42 +294,41 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
             }
 
-            ICompilationUnit cu = (ICompilationUnit) javaElement;
-            cu.becomeWorkingCopy(new NullProgressMonitor());
-
+            // Ranges come from a private working copy of the validated snapshot; the result is written once.
+            FileSnapshot snapshot = writer.capture(file);
             List<String> removed = new ArrayList<>();
-
-            IType targetType = resolveTargetType(cu, className);
-            if (targetType == null) {
-                throw new RuntimeException("Error: Could not find class" +
-                        (className != null ? " '" + className + "'" : "") + " in '" + filePath + "'.");
-            }
-
-            String[] memberNames = members.split(",");
-            List<ISourceRange> ranges = new ArrayList<>();
-            for (String memberName : memberNames) {
-                String name = memberName.trim();
-                if (name.isEmpty()) continue;
-
-                IMember found = JavaMemberEditHelper.findMemberByName(targetType, name);
-                if (found == null) {
-                    throw new RuntimeException("Error: Member '" + name + "' not found in " +
-                            targetType.getElementName() + ".");
+            var edit = writer.editJava(snapshot, cu -> {
+                IType targetType = resolveTargetType(cu, className);
+                if (targetType == null) {
+                    throw new RuntimeException("Error: Could not find class" +
+                            (className != null ? " '" + className + "'" : "") + " in '" + filePath + "'.");
                 }
 
-                ranges.add(found.getSourceRange());
-                removed.add(name);
-            }
+                String[] memberNames = members.split(",");
+                List<ISourceRange> ranges = new ArrayList<>();
+                for (String memberName : memberNames) {
+                    String name = memberName.trim();
+                    if (name.isEmpty()) continue;
 
-            IDocument doc = new Document(cu.getSource());
-            ranges.sort((left, right) -> Integer.compare(right.getOffset(), left.getOffset()));
-            for (ISourceRange range : ranges) {
-                doc.replace(range.getOffset(), range.getLength(), "");
-            }
-            cu.getBuffer().setContents(doc.get());
-            cu.save(new NullProgressMonitor(), true);
-            cu.commitWorkingCopy(true, new NullProgressMonitor());
-            cu.discardWorkingCopy();
+                    IMember found = JavaMemberEditHelper.findMemberByName(targetType, name);
+                    if (found == null) {
+                        throw new RuntimeException("Error: Member '" + name + "' not found in " +
+                                targetType.getElementName() + ".");
+                    }
+
+                    ranges.add(found.getSourceRange());
+                    removed.add(name);
+                }
+
+                IDocument doc = new Document(cu.getSource());
+                ranges.sort((left, right) -> Integer.compare(right.getOffset(), left.getOffset()));
+                for (ISourceRange range : ranges) {
+                    doc.replace(range.getOffset(), range.getLength(), "");
+                }
+                cu.getBuffer().setContents(doc.get());
+                return null;
+            });
+            writer.write(snapshot, edit.source());
 
             organizeImportsService.organizeImports(projectName, filePath);
 
@@ -344,9 +336,6 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 safeOpenEditor(file);
                 refreshEditor(file);
             });
-
-            cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-            cu = (ICompilationUnit) JavaCore.create(file);
 
             String errors = JavaMemberEditHelper.getCompilationErrors(file);
 
@@ -359,7 +348,9 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
 
             return result.toString();
 
-        } catch (CoreException | BadLocationException e) {
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
             throw new RuntimeException("Error in removeJava: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }
@@ -390,12 +381,12 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for '" + filePath + "'.");
             }
 
-            ICompilationUnit cu = (ICompilationUnit) javaElement;
+            FileSnapshot snapshot = writer.capture(file);
 
             List<int[]> ranges = JavaMemberEditHelper.parseLineRanges(lines);
             ranges.sort((a, b) -> b[0] - a[0]);
 
-            IDocument doc = new Document(cu.getSource());
+            IDocument doc = new Document(snapshot.text());
             List<String> removed = new ArrayList<>();
 
             for (int[] range : ranges) {
@@ -418,8 +409,7 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 removed.add("lines " + range[0] + "-" + range[1]);
             }
 
-            cu.getBuffer().setContents(doc.get());
-            cu.save(new NullProgressMonitor(), true);
+            writer.write(snapshot, doc.get());
 
             organizeImportsService.organizeImports(projectName, filePath);
 
@@ -427,9 +417,6 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
                 safeOpenEditor(file);
                 refreshEditor(file);
             });
-
-            cu.getResource().refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
-            String finalSource = cu.getSource();
 
             String errors = JavaMemberEditHelper.getCompilationErrors(file);
 
@@ -442,7 +429,7 @@ public class JavaMemberEditService extends CodeEditingServiceBase {
 
             return result.toString();
 
-        } catch (CoreException | BadLocationException e) {
+        } catch (BadLocationException e) {
             throw new RuntimeException("Error in removeLines: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }

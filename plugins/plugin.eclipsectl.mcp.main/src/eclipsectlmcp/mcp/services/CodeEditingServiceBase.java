@@ -3,8 +3,6 @@ package eclipsectlmcp.mcp.services;
 import java.nio.file.Path;
 import java.util.Optional;
 
-import org.eclipse.core.filebuffers.FileBuffers;
-import org.eclipse.core.filebuffers.LocationKind;
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
@@ -22,16 +20,11 @@ import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.core.runtime.NullProgressMonitor;
-import org.eclipse.ui.IEditorInput;
-import org.eclipse.ui.IEditorPart;
-import org.eclipse.ui.IFileEditorInput;
 import org.eclipse.ui.IWorkbench;
-import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.IWorkbenchWindow;
 import org.eclipse.ui.PartInitException;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.ide.IDE;
-import org.eclipse.ui.texteditor.ITextEditor;
 
 import eclipsectlmcp.mcp.McpLogger;
 import jakarta.inject.Inject;
@@ -54,6 +47,10 @@ public abstract class CodeEditingServiceBase
 
     @Inject
     protected CodeAnalysisService codeAnalysisService;
+
+    /** Common write path: snapshot validation, unsaved-change refusal, local history, encoding and BOM. */
+    @Inject
+    protected SafeFileWriter writer;
 
 	/**
 	 * Safely opens a file in the editor, handling null cases,
@@ -80,49 +77,21 @@ public abstract class CodeEditingServiceBase
 				});
 	}
 
-    /** Refuse disk edits while any window has unsaved changes for this file. Runs on the UI thread. */
+    /** Refuse disk edits while an editor, buffer or JDT working copy has unsaved changes. Runs on the UI thread. */
     protected void requireCleanEditors(IFile file) {
-        var buffer = FileBuffers.getTextFileBufferManager().getTextFileBuffer(file.getFullPath(), LocationKind.IFILE);
-        if (buffer != null && buffer.isDirty()) {
-            throw new IllegalStateException("Error: File '" + file.getName()
-                    + "' has unsaved buffer changes. Save or discard them before retrying.");
-        }
-        if (!PlatformUI.isWorkbenchRunning()) return;
-        for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
-            for (IWorkbenchPage page : window.getPages()) {
-                for (var reference : page.getEditorReferences()) {
-                    IEditorPart editor = reference.getEditor(false);
-                    if (editor != null && displaysFile(editor, file) && editor.isDirty()) {
-                        throw new IllegalStateException("Error: File '" + file.getName()
-                                + "' has unsaved editor changes. Save or discard them before retrying.");
-                    }
-                }
-            }
-        }
+        UnsavedChangesGuard.requireNoUnsavedChanges(file);
     }
 
-    private boolean displaysFile(IEditorPart editor, IFile file) {
-        IEditorInput input = editor.getEditorInput();
-        return input instanceof IFileEditorInput fileInput && file.equals(fileInput.getFile());
-    }
-
-    /** Reload clean editors only. Never reset a document containing unsaved user input. */
+    /**
+     * Refresh the parent folder, then reload clean editors. Skipped when the file has unsaved changes, so a
+     * document containing user input is never reset. Runs on the UI thread. Writes made through
+     * {@link SafeFileWriter} reload editors themselves.
+     */
     protected void refreshEditor(IFile file) {
         try {
             requireCleanEditors(file);
             file.getParent().refreshLocal(IResource.DEPTH_ONE, null);
-            if (!PlatformUI.isWorkbenchRunning()) return;
-            for (IWorkbenchWindow window : PlatformUI.getWorkbench().getWorkbenchWindows()) {
-                for (IWorkbenchPage page : window.getPages()) {
-                    for (var reference : page.getEditorReferences()) {
-                        IEditorPart editor = reference.getEditor(false);
-                        if (editor instanceof ITextEditor textEditor && displaysFile(editor, file)
-                                && !editor.isDirty()) {
-                            textEditor.getDocumentProvider().resetDocument(editor.getEditorInput());
-                        }
-                    }
-                }
-            }
+            UnsavedChangesGuard.refreshCleanEditors(file);
         } catch (Exception e) {
             logger.error("Error refreshing editor: " + e.getMessage());
         }
@@ -401,13 +370,5 @@ public abstract class CodeEditingServiceBase
 			}
 		}
 		return null;
-	}
-
-	/**
-	 * Creates a backup of the file by triggering Eclipse's local history mechanism.
-	 */
-	protected void backupFile(IFile file) throws CoreException
-	{
-		file.refreshLocal(IResource.DEPTH_ZERO, null);
 	}
 }

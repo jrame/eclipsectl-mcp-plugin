@@ -31,7 +31,9 @@ import org.osgi.framework.FrameworkUtil;
 import org.osgi.util.tracker.ServiceTracker;
 
 import eclipsectlmcp.Activator;
+import eclipsectlmcp.mcp.services.FileSnapshot;
 import eclipsectlmcp.mcp.services.FileTextEditService;
+import eclipsectlmcp.mcp.services.SafeFileWriter;
 import eclipsectlmcp.tools.ResourceUtilities;
 
 public class FileEditingServiceTest {
@@ -123,19 +125,22 @@ public class FileEditingServiceTest {
     @Test
     public void rejectsWorkspaceChangeBetweenSnapshotAndWrite() throws Exception {
         IFile file = createFile("src/race.txt", "original");
-        FileTextEditService racingService = new FileTextEditService() {
-            private int checks;
-            @Override protected void requireCleanEditors(IFile checked) {
-                if (++checks == 2) {
-                    try {
-                        file.setContents(new ByteArrayInputStream("concurrent edit".getBytes()), IResource.KEEP_HISTORY, monitor);
-                    } catch (CoreException e) { throw new IllegalStateException(e); }
-                }
+        // The concurrent edit lands after the service captured its snapshot and before the guarded write.
+        SafeFileWriter racingWriter = new SafeFileWriter() {
+            @Override public boolean write(FileSnapshot snapshot, String newText) {
+                try {
+                    file.setContents(new ByteArrayInputStream("concurrent edit".getBytes()), IResource.KEEP_HISTORY, monitor);
+                } catch (CoreException e) { throw new IllegalStateException(e); }
+                return super.write(snapshot, newText);
             }
         };
         var syncField = eclipsectlmcp.mcp.services.CodeEditingServiceBase.class.getDeclaredField("sync");
         syncField.setAccessible(true);
-        syncField.set(racingService, syncField.get(service));
+        IEclipseContext context = EclipseContextFactory.create();
+        context.set(ILog.class, Activator.getDefault().getLog());
+        context.set(UISynchronize.class, (UISynchronize) syncField.get(service));
+        context.set(SafeFileWriter.class, racingWriter);
+        FileTextEditService racingService = ContextInjectionFactory.make(FileTextEditService.class, context);
         assertThrows(IllegalStateException.class,
                 () -> racingService.replaceFileContent(TEST_PROJECT_NAME, "src/race.txt", "replacement"));
         assertEquals("concurrent edit", ResourceUtilities.readFileContent(file));

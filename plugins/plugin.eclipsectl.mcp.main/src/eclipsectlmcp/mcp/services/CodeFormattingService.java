@@ -2,18 +2,13 @@ package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
 
-import java.io.ByteArrayInputStream;
-import java.nio.charset.Charset;
 import java.util.Map;
 import java.util.Objects;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.core.runtime.CoreException;
-import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
@@ -63,9 +58,9 @@ public class CodeFormattingService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for file '" + filePath + "'.");
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
-
-            String originalSource = compilationUnit.getSource();
+            // The snapshot refuses unsaved editors and external changes and pins the version written back.
+            FileSnapshot snapshot = writer.capture(file);
+            String originalSource = snapshot.text();
 
             Map<String, String> options = javaProject.getOptions(true);
 
@@ -92,15 +87,10 @@ public class CodeFormattingService extends CodeEditingServiceBase {
                 return "Success: File '" + filePath + "' was already properly formatted.";
             }
 
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(formattedSource.getBytes(Charset.forName(file.getCharset())));
-            file.setContents(inputStream, IResource.KEEP_HISTORY, new NullProgressMonitor());
-
-            sync.asyncExec(() -> {
-                refreshEditor(file);
-            });
+            writer.write(snapshot, formattedSource);
 
             return "Success: File '" + filePath + "' has been formatted.";
-        } catch (CoreException | MalformedTreeException | BadLocationException e) {
+        } catch (MalformedTreeException | BadLocationException e) {
             throw new RuntimeException("Error during file formatting: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }
@@ -143,9 +133,9 @@ public class CodeFormattingService extends CodeEditingServiceBase {
                 throw new RuntimeException("Error: Could not resolve Java compilation unit for file '" + filePath + "'.");
             }
 
-            ICompilationUnit compilationUnit = (ICompilationUnit) javaElement;
-
-            String originalSource = compilationUnit.getSource();
+            // The snapshot refuses unsaved editors and external changes and pins the version written back.
+            FileSnapshot snapshot = writer.capture(file);
+            String originalSource = snapshot.text();
 
             IDocument document = new Document(originalSource);
             int totalLines = document.getNumberOfLines();
@@ -189,15 +179,10 @@ public class CodeFormattingService extends CodeEditingServiceBase {
                 return "Success: Lines " + startLine + "-" + endLine + " in file '" + filePath + "' were already properly formatted.";
             }
 
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(formattedSource.getBytes(Charset.forName(file.getCharset())));
-            file.setContents(inputStream, IResource.KEEP_HISTORY, new NullProgressMonitor());
-
-            sync.asyncExec(() -> {
-                refreshEditor(file);
-            });
+            writer.write(snapshot, formattedSource);
 
             return "Success: Lines " + startLine + "-" + endLine + " in file '" + filePath + "' have been formatted.";
-        } catch (CoreException | MalformedTreeException | BadLocationException e) {
+        } catch (MalformedTreeException | BadLocationException e) {
             throw new RuntimeException("Error during region formatting: " + ExceptionUtils.getRootCauseMessage(e), e);
         }
     }

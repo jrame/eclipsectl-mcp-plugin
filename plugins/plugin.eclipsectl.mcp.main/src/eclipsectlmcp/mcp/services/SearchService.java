@@ -1,8 +1,5 @@
 package eclipsectlmcp.mcp.services;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -38,6 +35,9 @@ public class SearchService
 {
     @Inject
     private ILog logger;
+
+    @Inject
+    private SafeFileWriter writer;
 
     public record SearchResult(IFile file, int lineNumber, String lineContent)
     {
@@ -267,16 +267,16 @@ public class SearchService
         }
     }
 
-    private static int replaceInFile(IFile file, String containingText, String replacementText)
-            throws CoreException, IOException
+    /** Writes through {@link SafeFileWriter}: no FORCE, local history kept, charset/BOM/line endings preserved. */
+    private int replaceInFile(IFile file, String containingText, String replacementText)
     {
         if (file == null || !file.exists())
         {
             return 0;
         }
 
-        Charset charset = Charset.forName(file.getCharset());
-        String original = ResourceUtilities.readFileContent(file);
+        FileSnapshot snapshot = writer.capture(file);
+        String original = snapshot.text();
 
         int replacements = countOccurrences(original, containingText);
         if (replacements == 0)
@@ -284,14 +284,7 @@ public class SearchService
             return 0;
         }
 
-        String modified = original.replace(containingText, replacementText);
-        byte[] bytes = modified.getBytes(charset);
-        try (ByteArrayInputStream in = new ByteArrayInputStream(bytes))
-        {
-            file.setContents(in, IResource.FORCE, null);
-        }
-
-        file.refreshLocal(IResource.DEPTH_ZERO, null);
+        writer.write(snapshot, original.replace(containingText, replacementText));
         return replacements;
     }
 

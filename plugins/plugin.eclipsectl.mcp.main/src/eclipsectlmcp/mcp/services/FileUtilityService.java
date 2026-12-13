@@ -2,9 +2,7 @@ package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.charset.Charset;
 import java.util.Objects;
 
 import org.eclipse.core.resources.IContainer;
@@ -66,20 +64,15 @@ public class FileUtilityService extends CodeEditingServiceBase
 	        }
 
 	        IFileState previousState = history[0];
-
-	        var previousContentString = new String( ResourceUtilities.readInputStream(previousState.getContents()), Charset.forName( file.getCharset() ));
-
-	        try (ByteArrayInputStream source = new ByteArrayInputStream(previousContentString.getBytes(Charset.forName( file.getCharset() ))))
+	        byte[] previousContent;
+	        try (var input = previousState.getContents())
 	        {
-	            file.setContents(source, IResource.FORCE, null);
+	            previousContent = input.readAllBytes();
 	        }
 
-	        file.getParent().refreshLocal(IResource.DEPTH_ONE, null);
-
-	        sync.asyncExec(() ->
-	        {
-	            refreshEditor(file);
-	        });
+	        // Restores the exact bytes (charset, BOM, line endings). The replaced content goes to local history too,
+	        // so an undo can itself be undone; unsaved editors and concurrent changes are refused.
+	        writer.writeBytes(writer.captureVersion(file), previousContent);
 
 	        return "Success: Undid last edit in file '" + filePath + "' in project '" + projectName + "'." +
 	        	   "Updated file content:\n```" + ResourceUtilities.readFileContent(file) + "\n```";
@@ -152,12 +145,13 @@ public class FileUtilityService extends CodeEditingServiceBase
                     continue;
                 }
 
-                file.refreshLocal(IResource.DEPTH_ZERO, null);
-
                 final IFile theFile = file;
                 final String thePath = filePath;
                 sync.syncExec(() -> {
                     try {
+                        // Resetting the document from disk would discard unsaved typing: refuse instead.
+                        UnsavedChangesGuard.requireNoUnsavedChanges(theFile);
+                        theFile.refreshLocal(IResource.DEPTH_ZERO, null);
                         org.eclipse.ui.IWorkbenchPage page = org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
                         if (page == null) return;
 
