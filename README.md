@@ -110,8 +110,8 @@ Eclipse installation with PDE and JDK 21, open `site/site.xml`, then click
 Keep `site/site.xml` in Git; its generated plugin JARs and p2 metadata are ignored.
 After changing the version in `features/feature.eclipsectl.mcp/feature.xml`, update
 the feature entry in `site/site.xml` too (both `version` and the JAR filename).
-For example, version `1.0.3.qualifier` uses
-`features/eclipsectlmcp_1.0.3.qualifier.jar`. A reference to an older feature
+For example, version `1.0.4.qualifier` uses
+`features/eclipsectlmcp_1.0.4.qualifier.jar`. A reference to an older feature
 version can prevent **Build** and **Build All** from exporting the current projects.
 
 On a fresh clone, first download the embedded dependencies using the bootstrap
