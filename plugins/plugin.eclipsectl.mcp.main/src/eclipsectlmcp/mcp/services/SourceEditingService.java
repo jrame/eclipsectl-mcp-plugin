@@ -56,16 +56,34 @@ public class SourceEditingService {
         return javaMemberEditService.readJava(projectName, filePath, className);
     }
 
+    public String readJava(String projectName, String filePath, String className, String mode) {
+        return javaMemberEditService.readJava(projectName, filePath, className, mode);
+    }
+
     public String writeJava(String projectName, String filePath, String className, String newSource) {
         return javaMemberEditService.writeJava(projectName, filePath, className, newSource);
+    }
+
+    public String writeJava(String projectName, String filePath, String className, String newSource,
+            String expectedVersion) {
+        return javaMemberEditService.writeJava(projectName, filePath, className, newSource, expectedVersion);
     }
 
     public String removeJava(String projectName, String filePath, String className, String members) {
         return javaMemberEditService.removeJava(projectName, filePath, className, members);
     }
 
+    public String removeJava(String projectName, String filePath, String className, String members,
+            String expectedVersion) {
+        return javaMemberEditService.removeJava(projectName, filePath, className, members, expectedVersion);
+    }
+
     public String removeLines(String projectName, String filePath, String lines) {
         return javaMemberEditService.removeLines(projectName, filePath, lines);
+    }
+
+    public String removeLines(String projectName, String filePath, String lines, String expectedVersion) {
+        return javaMemberEditService.removeLines(projectName, filePath, lines, expectedVersion);
     }
 
     public String resetReadGate(String projectName, String filePath) {

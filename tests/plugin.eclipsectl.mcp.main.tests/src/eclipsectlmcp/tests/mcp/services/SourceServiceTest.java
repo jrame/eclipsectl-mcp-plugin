@@ -217,10 +217,18 @@ public class SourceServiceTest {
 			assertTrue(result.contains("getValue"), "Should contain method name");
 			assertTrue(result.contains("setValue"), "Should contain method name");
 			IFile source = project.getFile("src/com/example/CleanClass.java");
-            try (var input = source.getContents()) {
-                assertEquals(new String(input.readAllBytes(), source.getCharset()).strip(), result,
-                        "readJava should preserve source content without surrounding whitespace");
-            }
+			try (var input = source.getContents()) {
+				String[] lines = new String(input.readAllBytes(), source.getCharset()).split("\n");
+				for (int i = 0; i < lines.length; i++) {
+					String number = String.format("%2d |", i + 1);
+					String expected = lines[i].isEmpty() ? number + "\n" : number + " " + lines[i] + "\n";
+					assertTrue(result.contains(expected), "readJava should show line " + (i + 1) + " with its real number");
+				}
+			}
+			assertTrue(result.contains("method public int getValue() (lines 11-13)"), "Should list members with line ranges");
+
+			String imports = service.readJava(TEST_PROJECT_NAME, "src/com/example/MessyImports.java", null);
+			assertTrue(imports.contains(" 3 | import java.util.HashMap;"), "readJava should keep import lines");
 		} catch (Exception e) {
 			System.out.println("Error: " + e.getMessage());
 			e.printStackTrace();

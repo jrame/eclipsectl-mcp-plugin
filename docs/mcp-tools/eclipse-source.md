@@ -48,7 +48,7 @@ Input schema type: object.
 
 ## readJava
 
-Lists the structure of a Java class: fields, methods, constructors, inner types with their line ranges and full source code. MUST be called before writeJava or removeJava to inspect the current state of the file. This prevents blind overwrites by ensuring you see the current class structure first.
+Reads a Java file through the JDT DOM and records the version that was read. Returns the canonical Eclipse path, a version token, the line count, the package, the imports, any syntax errors, the structure (types, fields, constructors, methods, enum constants and member types with their modifiers, signatures and real line ranges, javadoc and annotations included) and the source with its real 1-based line numbers. With className only that type is shown (its structure, the import lines and its own lines). mode='outline' omits the source to save tokens on large files. MUST be called before writeJava, removeJava or removeLines: a write is refused when the file changed since it was read, when the target type was not shown, or (removeLines) when the removed lines were not shown.
 
 Hints: read-only, idempotent.
 
@@ -58,11 +58,12 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | The name of the project. Optional if file path is unique or starts with /projectName/ |
 | filePath | string | String | Yes | Path to the Java file (e.g., 'src/com/example/MyClass.java') |
-| className | string | String | No | Target class name within the file. Use dotted notation for inner classes (e.g., 'Outer.Inner'). Lists all top-level types if omitted. |
+| className | string | String | No | Target type within the file: simple, dotted (e.g., 'Outer.Inner') or fully qualified name. Shows every type of the file if omitted. |
+| mode | string | String | No | 'full' (default): structure and numbered source lines. 'outline': structure with line ranges only, no source (enough for writeJava/removeJava, not for removeLines). |
 
 ## removeJava
 
-Removes members (fields, methods, constructors, member types) from a Java class. A plain name selects the field variable or member type with that name, otherwise the method or constructor with that name; an overloaded name is refused: give the erased parameter types instead (e.g. 'save(int)', 'save(java.util.List&lt;String&gt;)', 'reset()'). Removing some variables of a multi-variable field keeps the others. Nothing is written if any member is unknown or ambiguous. Organizes imports in the same write. Returns the removed members, a unified diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+Removes members (fields, methods, constructors, member types) from a Java class. A plain name selects the field variable or member type with that name, otherwise the method or constructor with that name; an overloaded name is refused: give the erased parameter types instead (e.g. 'save(int)', 'save(java.util.List&lt;String&gt;)', 'reset()'). Removing some variables of a multi-variable field keeps the others. Nothing is written if any member is unknown or ambiguous. Organizes imports in the same write. Returns the removed members, the new version token, a unified diff and any compilation errors. REQUIRES readJava to be called first on the current version of the target file (or expectedVersion).
 
 Hints: destructive, idempotent.
 
@@ -74,10 +75,11 @@ Input schema type: object.
 | filePath | string | String | Yes | Path to the Java file (e.g., 'src/com/example/MyClass.java') |
 | className | string | String | No | Target class name for member removal. Use dotted notation for inner classes. Defaults to the primary type if omitted. |
 | members | string | String | Yes | Comma-separated member names or method signatures to remove (e.g., 'myField,getData,save(int, String)'). Commas inside parentheses separate parameter types. |
+| expectedVersion | string | String | No | Optional version token printed by readJava or by a previous write. When given, the call is refused unless the file still has exactly this version, and no readJava recorded by this server is needed: use it when several clients share the server. |
 
 ## removeLines
 
-Removes line ranges from a Java file. Duplicate, overlapping and adjacent ranges are merged and all ranges refer to the current file; a range past the end of the file or an invalid line number is refused before anything is written. Line endings are preserved. Organizes imports in the same write. Returns the removed lines, a unified diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+Removes line ranges from a Java file. Duplicate, overlapping and adjacent ranges are merged and all ranges refer to the current file; a range past the end of the file or an invalid line number is refused before anything is written. Line endings are preserved. Organizes imports in the same write. Returns the removed lines, the new version token, a unified diff and any compilation errors. REQUIRES readJava (not in outline mode) to have shown the removed lines of the current version of the file, or expectedVersion; after any write, call readJava again since line numbers may have shifted.
 
 Hints: destructive.
 
@@ -88,10 +90,11 @@ Input schema type: object.
 | projectName | string | String | No | The name of the project. Optional if file path is unique or starts with /projectName/ |
 | filePath | string | String | Yes | Path to the Java file (e.g., 'src/com/example/MyClass.java') |
 | lines | string | String | Yes | Line ranges to remove (e.g., '1-5,65,100-105'). Lines are 1-based and ranges inclusive. |
+| expectedVersion | string | String | No | Optional version token printed by readJava or by a previous write. When given, the call is refused unless the file still has exactly this version, and no readJava recorded by this server is needed: use it when several clients share the server. |
 
 ## resetReadGate
 
-Resets the readJava gate. If a filePath is provided, resets only that file. If no filePath is provided, resets all files. Use this to force re-reading a file before write/remove operations.
+Forgets the versions recorded by readJava. If a filePath is provided, forgets only that file (relative and absolute paths designate the same file). If no filePath is provided, forgets all files. Use this to force re-reading a file before write/remove operations.
 
 Hints: non-destructive, idempotent.
 
@@ -104,7 +107,7 @@ Input schema type: object.
 
 ## writeJava
 
-Writes code members (methods, constructors, fields, member types) into a Java class. Parses the provided source via AST: a method or constructor replaces the declaration with the same erased parameter types (overloads with other parameter types are added, ambiguous matches are refused), a field replaces the variables with the same names (splitting multi-variable declarations), a member type is merged recursively, anything else is appended. A declaration of the target class itself updates its header and merges its body. Nothing is written if any member is refused. Organizes imports in the same write. Returns the actions, a unified diff and any compilation errors. REQUIRES readJava to be called first on the target file.
+Writes code members (methods, constructors, fields, member types) into a Java class. Parses the provided source via AST: a method or constructor replaces the declaration with the same erased parameter types (overloads with other parameter types are added, ambiguous matches are refused), a field replaces the variables with the same names (splitting multi-variable declarations), a member type is merged recursively, anything else is appended. A declaration of the target class itself updates its header and merges its body. Nothing is written if any member is refused. Organizes imports in the same write. Returns the actions, the new version token, a unified diff and any compilation errors. REQUIRES readJava to be called first on the current version of the target file (or expectedVersion).
 
 Hints: destructive.
 
@@ -116,3 +119,4 @@ Input schema type: object.
 | filePath | string | String | Yes | Path to the Java file (e.g., 'src/com/example/MyClass.java') |
 | className | string | String | No | Target class name within the file. Use dotted notation for inner classes (e.g., 'Outer.Inner'). Defaults to the primary type if omitted. |
 | newSource | string | String | Yes | Complete source code of the member to write. Must be a valid Java class member: method, constructor, field, or inner type declaration. |
+| expectedVersion | string | String | No | Optional version token printed by readJava or by a previous write. When given, the call is refused unless the file still has exactly this version, and no readJava recorded by this server is needed: use it when several clients share the server. |
