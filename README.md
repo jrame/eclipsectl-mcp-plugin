@@ -390,6 +390,15 @@ for the workspace scheduling rule. A completed build with error markers returns
 MCP `isError=true`; warnings alone do not. `maxProblems` limits displayed details
 (default: 100, maximum: 500), while totals include all error and warning markers.
 
+`eclipse-ide.runMavenBuild` runs Maven goals with the embedded M2E Maven and waits for
+the real outcome: `SUCCESS` or `FAILED`, duration, per-project results and the first
+errors. Failed, cancelled and timed-out builds return MCP `isError=true`. Maven builds
+run one at a time, so results and the "Maven Console" (full output, read with
+`getConsoleOutput`) never mix. `timeout` is in seconds and includes the wait for a
+previous Maven build; `0` (the default) waits without its own limit, bounded only by
+the global tool timeout. On expiry or interruption, cancellation is requested and Maven
+stops before its next project or mojo.
+
 ## Security Considerations
 
 - **Local Network Only**: By default, binds to `localhost`. Only expose externally if necessary.

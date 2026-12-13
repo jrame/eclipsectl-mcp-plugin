@@ -381,7 +381,7 @@ Input schema type: object.
 
 ## runMavenBuild
 
-Runs a Maven build with the specified goals on a project.
+Runs Maven goals on a project with the embedded M2E Maven and waits for the result. Returns the outcome (SUCCESS or FAILED), duration, per-project results and the relevant errors; failures, cancellations and timeouts are reported as errors. Maven builds run one at a time; the full output is in the "Maven Console" (getConsoleOutput).
 
 Hints: destructive, open-world.
 
@@ -391,8 +391,8 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | Yes | The name of the project to build |
 | goals | string | String | Yes | The Maven goals to execute (e.g., "clean install") |
-| profiles | string | String | No | Optional Maven profiles to activate |
-| timeout | string | String | No | Maximum time in seconds to wait for build completion (0 for no timeout) |
+| profiles | string | String | No | Optional comma-separated Maven profiles to activate |
+| timeout | integer | Integer | No | Maximum time in seconds to wait for the build, including the wait for another Maven build (0 for no timeout; default: 0, bounded by the global tool timeout). On expiry the build is cancelled. |
 
 ## runPackageTests
 

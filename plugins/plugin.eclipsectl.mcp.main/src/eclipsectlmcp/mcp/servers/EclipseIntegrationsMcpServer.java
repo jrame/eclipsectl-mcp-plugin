@@ -227,15 +227,19 @@ public class EclipseIntegrationsMcpServer
 
     // Maven Service Tools
 
-    @Tool(name = "runMavenBuild", description = "Runs a Maven build with the specified goals on a project.", type = "object", openWorld = true)
+    @Tool(name = "runMavenBuild", description = "Runs Maven goals on a project with the embedded M2E Maven and waits for the result. "
+            + "Returns the outcome (SUCCESS or FAILED), duration, per-project results and the relevant errors; failures, "
+            + "cancellations and timeouts are reported as errors. Maven builds run one at a time; the full output is in the "
+            + "\"Maven Console\" (getConsoleOutput).", type = "object", openWorld = true)
     public String runMavenBuild(
             @ToolParam(name = "projectName", description = "The name of the project to build", required = true) String projectName,
             @ToolParam(name = "goals", description = "The Maven goals to execute (e.g., \"clean install\")", required = true) String goals,
-            @ToolParam(name = "profiles", description = "Optional Maven profiles to activate", required = false) String profiles,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for build completion (0 for no timeout)", required = false) String timeout)
+            @ToolParam(name = "profiles", description = "Optional comma-separated Maven profiles to activate", required = false) String profiles,
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for the build, including the wait for another Maven build "
+                    + "(0 for no timeout; default: 0, bounded by the global tool timeout). On expiry the build is cancelled.",
+                    required = false, type = "integer") Integer timeout)
     {
-        return mavenService.runMavenBuild(projectName, goals, profiles,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(0));
+        return mavenService.runMavenBuild(projectName, goals, profiles, timeout);
     }
 
     @Tool(name = "getEffectivePom", description = "Gets the effective POM for a Maven project.", type = "object", readOnly = true, openWorld = true)
