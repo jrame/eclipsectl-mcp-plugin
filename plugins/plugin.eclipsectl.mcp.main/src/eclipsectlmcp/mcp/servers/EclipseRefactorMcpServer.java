@@ -97,7 +97,7 @@ public class EclipseRefactorMcpServer
     public String refactorRenameMethod(
         @ToolParam(name="filePath", description="Java file relative to project, /project/path, or native absolute path", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset in the saved Java source", required=true, type="integer") int offset,
-        @ToolParam(name="newName", description="newName", required=true) String newName,
+        @ToolParam(name="newName", description="The new method name (a Java identifier)", required=true) String newName,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
         @ToolParam(name="preview", description="Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection.", required=false, type="boolean") Boolean preview)
     {
@@ -109,7 +109,7 @@ public class EclipseRefactorMcpServer
     public String refactorRenameField(
         @ToolParam(name="filePath", description="Java file relative to project, /project/path, or native absolute path", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset in the saved Java source", required=true, type="integer") int offset,
-        @ToolParam(name="newName", description="newName", required=true) String newName,
+        @ToolParam(name="newName", description="The new field name (a Java identifier)", required=true) String newName,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
         @ToolParam(name="preview", description="Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection.", required=false, type="boolean") Boolean preview)
     {
@@ -121,7 +121,7 @@ public class EclipseRefactorMcpServer
     public String refactorRenameVariable(
         @ToolParam(name="filePath", description="Java file path or unique simple class name (for named selection)", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset; exclusive with oldName, lineNumber and methodName", required=false, type="integer") Integer offset,
-        @ToolParam(name="newName", description="newName", required=true) String newName,
+        @ToolParam(name="newName", description="The new variable or parameter name (a Java identifier)", required=true) String newName,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
         @ToolParam(name="preview", description="Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection.", required=false, type="boolean") Boolean preview,
         @ToolParam(name="oldName", description="Existing local variable or parameter name; requires lineNumber and/or methodName", required=false) String oldName,
@@ -137,10 +137,10 @@ public class EclipseRefactorMcpServer
     public String refactorChangeSignature(
         @ToolParam(name="filePath", description="Java file relative to project, /project/path, or native absolute path", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset in the saved Java source", required=true, type="integer") int offset,
-        @ToolParam(name="newName", description="newName", required=false) String newName,
-        @ToolParam(name="returnType", description="returnType", required=false) String returnType,
-        @ToolParam(name="visibility", description="Visibility: public, protected, private or package", required=false) String visibility,
-        @ToolParam(name="parameters", description="JSON array in desired order: {\"oldIndex\":0,\"name\":\"value\",\"type\":\"int\"}; new parameters use oldIndex -1 and defaultValue; [] removes all parameters", required=false) String parameters,
+        @ToolParam(name="newName", description="Optional new method name; omitted keeps the current name", required=false) String newName,
+        @ToolParam(name="returnType", description="Optional new return type as Java source (e.g. 'void', 'List<String>'); omitted keeps the current type", required=false) String returnType,
+        @ToolParam(name="visibility", description="Optional visibility: public, protected, private or package; omitted keeps the current visibility", required=false) String visibility,
+        @ToolParam(name="parameters", description="Optional JSON array text in the desired order: {\"oldIndex\":0,\"name\":\"value\",\"type\":\"int\"}; new parameters use oldIndex -1 and defaultValue; [] removes all parameters; omitted keeps the parameters", required=false) String parameters,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
         @ToolParam(name="preview", description="Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection.", required=false, type="boolean") Boolean preview)
     {
@@ -153,7 +153,7 @@ public class EclipseRefactorMcpServer
         @ToolParam(name="filePath", description="Java file relative to project, /project/path, or native absolute path", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset in the saved Java source", required=true, type="integer") int offset,
         @ToolParam(name="length", description="Selection length in UTF-16 code units (positive)", required=true, type="integer") int length,
-        @ToolParam(name="variableName", description="variableName", required=true) String variableName,
+        @ToolParam(name="variableName", description="Name of the new local variable (a Java identifier)", required=true) String variableName,
         @ToolParam(name="replaceAll", description="Replace all matching occurrences (plugin default: false)", required=false, type="boolean") Boolean replaceAll,
         @ToolParam(name="declareFinal", description="Declare the extracted variable final (plugin default: false)", required=false, type="boolean") Boolean declareFinal,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
@@ -168,8 +168,8 @@ public class EclipseRefactorMcpServer
         @ToolParam(name="filePath", description="Java file relative to project, /project/path, or native absolute path", required=true) String filePath,
         @ToolParam(name="offset", description="Zero-based UTF-16 offset in the saved Java source", required=true, type="integer") int offset,
         @ToolParam(name="length", description="Selection length in UTF-16 code units (positive)", required=true, type="integer") int length,
-        @ToolParam(name="constantName", description="constantName", required=true) String constantName,
-        @ToolParam(name="visibility", description="Visibility: public, protected, private or package", required=false) String visibility,
+        @ToolParam(name="constantName", description="Name of the new static final field (a Java identifier, e.g. MAX_SIZE)", required=true) String constantName,
+        @ToolParam(name="visibility", description="Visibility of the constant: public, protected, private (default) or package", required=false) String visibility,
         @ToolParam(name="replaceAll", description="Replace all matching occurrences (plugin default: false)", required=false, type="boolean") Boolean replaceAll,
         @ToolParam(name="projectName", description="Optional project name", required=false) String projectName,
         @ToolParam(name="preview", description="Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection.", required=false, type="boolean") Boolean preview)

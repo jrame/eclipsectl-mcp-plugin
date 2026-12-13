@@ -2,7 +2,6 @@ package eclipsectlmcp.mcp.servers;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 
 import org.eclipse.e4.core.di.annotations.Creatable;
 
@@ -77,9 +76,11 @@ public class EclipseIntegrationsMcpServer
         return codeEditingService.formatCode(code, projectName);
     }
 
-    @Tool(name = "getJavaDoc", description = "Get the JavaDoc for the given compilation unit.  For example,a class B defined as a member type of a class A in package x.y should have athe fully qualified name \"x.y.A.B\".Note that in order to be found, a type name (or its top level enclosingtype name) must match its corresponding compilation unit name.", type = "object", readOnly = true, openWorld = true)
+    @Tool(name = "getJavaDoc", description = "Get the JavaDoc of a type and its members, from the source or the attached Javadoc (which may be fetched from a remote location). "
+            + "For example, a class B declared as a member type of a class A in package x.y has the fully qualified name \"x.y.A.B\". "
+            + "A type that is not found in any open Java project is reported as an error.", type = "object", readOnly = true, openWorld = true)
     public String getJavaDoc(
-            @ToolParam(name = "fullyQualifiedName", description = "A fully qualified name of the compilation unit", required = true) String fullyQualifiedClassName)
+            @ToolParam(name = "fullyQualifiedName", description = "The fully qualified name of the type (e.g. 'java.util.List' or 'x.y.A.B')", required = true) String fullyQualifiedClassName)
     {
         return javaDocService.getJavaDoc(fullyQualifiedClassName);
     }
@@ -108,7 +109,7 @@ public class EclipseIntegrationsMcpServer
     @Tool(name = "readProjectResource", description = "Read the content of a text resource from a specified project.", type = "object", readOnly = true)
     public String readProjectResource(
             @ToolParam(name = "projectName", description = "The name of the project containing the resource", required = true) String projectName,
-            @ToolParam(name = "resourcePath", description = "The path to the resource relative to the project root", required = true) String resourcePath)
+            @ToolParam(name = "resourcePath", description = "The path to the resource relative to the project root, or absolute starting with /projectName/", required = true) String resourcePath)
     {
         return resourceService.readProjectResource(projectName, resourcePath);
     }
@@ -150,12 +151,12 @@ public class EclipseIntegrationsMcpServer
 
     @Tool(name = "getConsoleOutput", description = "Retrieves the recent output from Eclipse console(s).", type = "object", readOnly = true)
     public String getConsoleOutput(
-            @ToolParam(name = "consoleName", description = "Name of the specific console to retrieve (optional, leave empty for all or most recent console)", required = false) String consoleName,
-            @ToolParam(name = "maxLines", description = "Maximum number of lines to retrieve (default: 100)", required = false) String maxLines,
+            @ToolParam(name = "consoleName", description = "Optional text contained in the names of the consoles to retrieve; no matching console is an error. Leave empty for the most recent console (or all consoles with includeAllConsoles)", required = false) String consoleName,
+            @ToolParam(name = "maxLines", description = "Maximum number of recent lines to retrieve per console (default: 100)", required = false, type = "integer") Integer maxLines,
             @ToolParam(name = "includeAllConsoles", description = "Whether to include output from all available consoles (default: false)", required = false, type="boolean") Boolean includeAllConsoles)
     {
         return consoleService.getConsoleOutput(consoleName,
-                Optional.ofNullable(maxLines).map(Integer::parseInt).orElse(0), includeAllConsoles);
+                maxLines, includeAllConsoles);
     }
 
     // Unit Test Service Tools
@@ -176,33 +177,33 @@ public class EclipseIntegrationsMcpServer
     @Tool(name = "runAllTests", description = "Runs all tests in the workspace or in a specified project if projectName is provided.", type = "object", destructive = false, openWorld = true)
     public String runAllTests(
             @ToolParam(name = "projectName", description = "Optional project name to run tests from. If not specified, runs tests from all projects in the workspace.", required = false) String projectName,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout)
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error", required = false, type = "integer") Integer timeout)
     {
-        return unitTestService.runAllTests(projectName, Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60));
+        return unitTestService.runAllTests(projectName, timeout);
     }
 
     @Tool(name = "runPackageTests", description = "Runs the tests of a package, in every source folder that declares it (e.g. src/main/java and src/test/java), and returns the results. As in Eclipse, a JUnit 5 package run also includes the subpackages.", type = "object", destructive = false, openWorld = true)
     public String runPackageTests(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "packageName", description = "The fully qualified package name containing the tests", required = true) String packageName,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error", required = false, type = "integer") Integer timeout,
             @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
             @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runPackageTests(projectName, packageName,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
+                timeout, type, debug);
     }
 
     @Tool(name = "runClassTests", description = "Runs tests for a class (or several comma-separated TestNG classes) and returns the results.", type = "object", destructive = false, openWorld = true)
     public String runClassTests(
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG", required = true) String className,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error", required = false, type = "integer") Integer timeout,
             @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
             @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runClassTests(projectName, className,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
+                timeout, type, debug);
     }
 
     @Tool(name = "runTestMethod", description = "Runs a specific test method and returns the results.", type = "object", destructive = false, openWorld = true)
@@ -210,12 +211,12 @@ public class EclipseIntegrationsMcpServer
             @ToolParam(name = "projectName", description = "Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported.", required = false) String projectName,
             @ToolParam(name = "className", description = "Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest)", required = true) String className,
             @ToolParam(name = "methodName", description = "The name of the test method to run. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int).", required = true) String methodName,
-            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for test completion (default: 60)", required = false) String timeout,
+            @ToolParam(name = "timeout", description = "Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error", required = false, type = "integer") Integer timeout,
             @ToolParam(name = "type", description = "Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively.", required = false) String type,
             @ToolParam(name = "debug", description = "Launch in debug mode so breakpoints suspend the tests (default: false)", required = false, type = "boolean") Boolean debug)
     {
         return unitTestService.runTestMethod(projectName, className, methodName,
-                Optional.ofNullable(timeout).map(Integer::parseInt).orElse(60), type, debug);
+                timeout, type, debug);
     }
 
     @Tool(name = "findTestClasses", description = "Finds all test classes in a project.", type = "object", readOnly = true)
@@ -285,10 +286,10 @@ public class EclipseIntegrationsMcpServer
     @Tool(name = "findFiles", description = "Finds workspace files matching the given glob patterns.", type = "object", readOnly = true)
     public String findFiles(
             @ToolParam(name = "fileNamePatterns", description = "Glob patterns. Accepts either an array (e.g. [\"*.java\", \"pom.xml\"]) or a string (e.g. \"*.java, pom.xml\"). If omitted, defaults to '*'", required = false, type = "string|array") Object fileNamePatterns,
-            @ToolParam(name = "maxResults", description = "Maximum number of results to return (default: 200)", required = false) String maxResults)
+            @ToolParam(name = "maxResults", description = "Maximum number of results to return (default: 200; 0 or less uses the default)", required = false, type = "integer") Integer maxResults)
     {
         String[] patterns = normalizeFileNamePatterns(fileNamePatterns);
-        int limit = Optional.ofNullable(maxResults).map(Integer::parseInt).orElse(0);
+        int limit = maxResults != null ? maxResults : 0;
         List<String> files = resourceService.findFiles(patterns, limit);
 
         if (files.isEmpty())
@@ -361,13 +362,14 @@ public class EclipseIntegrationsMcpServer
     }
 
     @Tool(name = "getMethodCallHierarchy",
-          description = "Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees).",
+          description = "Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees). "
+                  + "An unknown type or method, or an overloaded method name without methodSignature, is reported as an error.",
           type = "object", readOnly = true)
     public String getMethodCallHierarchy(
             @ToolParam(name = "fullyQualifiedClassName", description = "The fully qualified name of the class containing the method", required = true) String fullyQualifiedClassName,
             @ToolParam(name = "methodName", description = "The name of the method to analyze", required = true) String methodName,
-            @ToolParam(name = "methodSignature", description = "The signature of the method (optional)", required = false) String methodSignature,
-            @ToolParam(name = "maxDepth", description = "Maximum depth of the call hierarchy to retrieve (default: 3)", required = false, type="integer") Integer maxDepth)
+            @ToolParam(name = "methodSignature", description = "Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded", required = false) String methodSignature,
+            @ToolParam(name = "maxDepth", description = "Maximum depth of the call hierarchy to retrieve (default: 3; values below 1 use the default)", required = false, type="integer") Integer maxDepth)
     {
         return codeAnalysisService.getMethodCallHierarchy(fullyQualifiedClassName, methodName, methodSignature, maxDepth);
     }
@@ -377,8 +379,8 @@ public class EclipseIntegrationsMcpServer
           type = "object", readOnly = true)
     public String getCompilationErrors(
             @ToolParam(name = "projectName", description = "The name of the project to check (optional, if not specified checks all projects)", required = false) String projectName,
-            @ToolParam(name = "severity", description = "Filter by severity level: 'ERROR', 'WARNING', or 'ALL' (default: 'ALL')", required = false) String severity,
-            @ToolParam(name = "maxResults", description = "Maximum number of problems to return (default: 50)", required = false, type = "integer") Integer maxResults)
+            @ToolParam(name = "severity", description = "Filter by severity level, case-insensitive: 'ERROR', 'WARNING', 'INFO' or 'ALL' (default: 'ALL')", required = false) String severity,
+            @ToolParam(name = "maxResults", description = "Maximum number of problems to return (default: 50; values below 1 use the default)", required = false, type = "integer") Integer maxResults)
     {
         return codeAnalysisService.getCompilationErrors(projectName, severity, maxResults);
     }

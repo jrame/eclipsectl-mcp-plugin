@@ -2,7 +2,6 @@
 package eclipsectlmcp.mcp.services;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Pattern;
@@ -148,8 +147,13 @@ public class ResourceService
         }
 
         // Get the resource
-        IPath path = IPath.fromPath(Path.of(filePath));
-        IFile file = project.getFile(path);
+        // Accept "/projectName/path" (workspace-absolute) as well as project-relative paths.
+        String relative = filePath.strip().replace('\\', '/');
+        if (relative.startsWith("/" + project.getName() + "/"))
+            relative = relative.substring(project.getName().length() + 2);
+        while (relative.startsWith("/"))
+            relative = relative.substring(1);
+        IFile file = project.getFile(IPath.fromPortableString(relative));
 
         if (!file.exists())
         {

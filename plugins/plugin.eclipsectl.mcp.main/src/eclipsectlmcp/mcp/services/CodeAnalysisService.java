@@ -72,47 +72,24 @@ public class CodeAnalysisService
         
         try 
         {
-            // Find the method in available Java projects
-            IMethod targetMethod = null;
-            
-            for (IJavaProject project : getAvailableJavaProjects()) 
+            IType type = EclipseSearchService.findType(fullyQualifiedClassName);
+            if (type == null)
             {
-                IType type = project.findType(fullyQualifiedClassName);
-                if (type == null) 
-                {
-                    continue;
-                }
-                
-                // If method signature is provided, use it to find the exact method
-                if (methodSignature != null && !methodSignature.isEmpty()) 
-                {
-                    targetMethod = type.getMethod(methodName, methodSignature.split(","));
-                    if (targetMethod != null && targetMethod.exists()) 
-                    {
-                        break;
-                    }
-                } 
-                else 
-                {
-                    // Try to find the method without signature
-                    IMethod[] methods = type.getMethods();
-                    for (IMethod method : methods) {
-                        if (method.getElementName().equals(methodName)) 
-                        {
-                            targetMethod = method;
-                            break;
-                        }
-                    }
-                    if (targetMethod != null) 
-                    {
-                        break;
-                    }
-                }
+                return ToolExecution.error("Error: Type '" + fullyQualifiedClassName + "' not found in the open Java projects.");
             }
-            
+            IMethod targetMethod;
+            try
+            {
+                targetMethod = JavaMethodLookup.find(type, methodName, methodSignature);
+            }
+            catch (IllegalArgumentException e)
+            {
+                return ToolExecution.error(e.getMessage());
+            }
             if (targetMethod == null || !targetMethod.exists()) 
             {
-                return "Method '" + methodName + "' not found in class '" + fullyQualifiedClassName + "'.";
+                return ToolExecution.error("Error: Method '" + methodName + "' not found in class '" + fullyQualifiedClassName + "'"
+                        + (methodSignature == null || methodSignature.isBlank() ? "." : " with parameters (" + methodSignature + ")."));
             }
             
             // Get the call hierarchy
@@ -177,11 +154,17 @@ public class CodeAnalysisService
             }
             
             // Define severity filter
-            int severityFilter = switch ( severity.toUpperCase() ) {
+            int severityFilter = switch ( severity.strip() ) {
                 case "ERROR" -> IMarker.SEVERITY_ERROR;
                 case "WARNING" -> IMarker.SEVERITY_WARNING;
-                default -> -1;
+                case "INFO" -> IMarker.SEVERITY_INFO;
+                case "ALL" -> -1;
+                default -> -2;
             };
+            if ( severityFilter == -2 )
+            {
+                return ToolExecution.error( "Error: Unknown severity '" + severity + "'. Use ERROR, WARNING, INFO or ALL." );
+            }
             
             StringBuilder result = new StringBuilder();
             result.append("# Compilation Problems\n\n");
@@ -366,7 +349,7 @@ public class CodeAnalysisService
         catch (CoreException e) 
         {
             logger.error(e.getMessage(), e);
-            throw new RuntimeException( "Error retrieving compilation problems: " + ExceptionUtils.getStackTrace(  e )  );
+            throw new RuntimeException( "Error retrieving compilation problems: " + ExceptionUtils.getRootCauseMessage( e ) );
         }
 
     }

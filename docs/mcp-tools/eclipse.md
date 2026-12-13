@@ -8,7 +8,7 @@ Version: 1.0.0. Tools: 13.
 
 ## applyQuickFix
 
-Apply a specific Quick Fix to resolve a problem. Use the fix index from the 'getQuickFixes' output to identify which fix to apply. This will automatically modify the code to resolve the issue.
+Apply a specific Quick Fix to resolve a problem. Use the line number and fix index from the 'getQuickFixes' output to identify which fix to apply. This will automatically modify the code to resolve the issue.
 
 Hints: destructive.
 
@@ -19,11 +19,11 @@ Input schema type: object.
 | projectName | string | String | No | The name of the project containing the file. Optional if file path is unique across projects or starts with /projectName/ |
 | filePath | string | String | Yes | The path to the file relative to the project root (e.g., 'src/com/example/Main.java') or absolute path starting with /projectName/ |
 | lineNumber | integer | int | Yes | The line number where the problem is located (1-based index) |
-| fixIndex | integer | int | Yes | The index of the Quick Fix to apply (1-based, from getQuickFixes output) |
+| fixIndex | integer | int | Yes | The index of the Quick Fix to apply at that line (1-based, from getQuickFixes output) |
 
 ## call_hierarchy
 
-Use call hierarchy search of Eclipse, return callers and callees
+Use call hierarchy search of Eclipse, return the direct callers and callees of a method. An overloaded method name without methodSignature is reported as an error listing the overloads.
 
 Hints: read-only, idempotent.
 
@@ -33,11 +33,11 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | fullyQualifiedClassName | string | String | Yes | The fully qualified name of the class containing the method |
 | methodName | string | String | Yes | The name of the method to analyze |
-| methodSignature | string | String | No | The signature of the method (optional, required if method is overloaded) |
+| methodSignature | string | String | No | Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded |
 
 ## findReferences
 
-Find all references (usages) of a Java element across the workspace. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with line numbers and code context.
+Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context.
 
 Hints: read-only, idempotent.
 
@@ -45,11 +45,11 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| elementType | string | String | Yes | The type of element to search for: 'type' (class/interface), 'method', 'field', 'package', 'constructor' |
+| elementType | string | String | Yes | The type of element to search for: 'type' (also 'class', 'interface', 'enum'), 'method', 'field', 'package' or 'constructor' |
 | elementName | string | String | Yes | The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or qualified name (e.g., 'com.example.User.getName') |
-| projectName | string | String | No | Optional project name to limit the search scope. If not specified, searches the entire workspace. |
-| scope | string | String | No | Search scope: 'workspace' (default) searches all projects, 'project' searches only the specified project |
-| includeSubtypes | boolean | Boolean | No | For type searches, include references to subtypes. Defaults to false. |
+| projectName | string | String | No | Optional project to search. When given, only this project is searched unless scope is 'workspace'. |
+| scope | string | String | No | Search scope: 'project' (default when projectName is given, requires it) or 'workspace' (default otherwise) |
+| includeSubtypes | boolean | Boolean | No | For type searches, also include references to the subtypes of the type. Defaults to false. |
 
 ## getImplementations
 
@@ -66,7 +66,7 @@ Input schema type: object.
 
 ## getMarkers
 
-Get all markers (errors, warnings, infos, tasks) for a specific file
+Get all markers (errors, warnings, infos, tasks) for a specific file or folder
 
 Hints: read-only, idempotent.
 
@@ -74,12 +74,12 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project containing the file. Optional if file path is unique. |
-| filePath | string | String | Yes | The path to the file relative to the project root |
+| projectName | string | String | No | The name of the project containing the file. Optional if file path is unique or starts with /projectName/. |
+| filePath | string | String | Yes | The path to the file relative to the project root, or absolute path starting with /projectName/ |
 
 ## getQuickFixes
 
-Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Use this after identifying problems with the 'problems' tool.
+Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Fixes are numbered per line, so a fix is applied with applyQuickFix and the same line number and index. Use this after identifying problems with the 'problems' tool.
 
 Hints: read-only, idempotent.
 
@@ -89,8 +89,8 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | The name of the project containing the file. Optional if file path is unique across projects or starts with /projectName/ |
 | filePath | string | String | Yes | The path to the file relative to the project root (e.g., 'src/com/example/Main.java') or absolute path starting with /projectName/ |
-| lineNumber | string | String | No | Optional line number to filter problems at a specific line (1-based index) |
-| problemId | string | String | No | Optional problem ID to filter a specific problem |
+| lineNumber | integer | Integer | No | Optional line number to filter problems at a specific line (1-based index) |
+| problemId | string | String | No | Optional problem (marker) ID shown in the getQuickFixes output, to filter a specific problem |
 
 ## getTypeHierarchy
 
@@ -115,12 +115,12 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | filePath | string | String | Yes | File path relative to project root (e.g., 'src/Main.java') or absolute path starting with /ProjectName/ |
-| lineNumber | integer | Integer | No | Line number to navigate to (1-based). Optional. |
+| lineNumber | integer | Integer | No | Line number to navigate to (1-based). Optional; values below 1 are ignored and a line past the end of the file selects the last line. |
 | projectName | string | String | No | Project name to help resolve relative paths. Optional. |
 
 ## open_type
 
-Use open type search of Eclipse
+Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line.
 
 Hints: read-only, idempotent.
 
@@ -128,11 +128,11 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| name | string | String | Yes | Type name prefix or pattern (&#42;, ?, or camel case) |
+| name | string | String | Yes | Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with &#42; and ? |
 
 ## problems
 
-get problems panel of Eclipse, error compilation
+Get the problems of the Eclipse Problems view (compilation errors, warnings, infos) across open projects, errors first.
 
 Hints: read-only, idempotent.
 
@@ -140,13 +140,13 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| severity | string | String | No | Filter by severity level: 'error' (default), 'warning', or 'all' |
-| maxResults | string | String | No | Maximum number of problems to return (default: 10) |
+| severity | string | String | No | Filter by severity level: 'error' (default), 'warning', 'info' or 'all' |
+| maxResults | integer | Integer | No | Maximum number of problems to return (default: 10, at most 500) |
 | skipUnknownLocation | boolean | Boolean | No | If true, skip problems without a valid file location or line number (default: false) |
 
 ## refresh
 
-refresh eclipse files or directories
+Refresh Eclipse files or directories from the file system, including files created, changed or deleted outside Eclipse. A path that exists neither in the workspace nor on disk is reported as an error.
 
 Hints: non-destructive, idempotent.
 
@@ -154,11 +154,11 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| path | string | String | Yes | list of path of file or directory separated by comma |
+| path | string | String | Yes | Comma-separated paths of files or directories: relative to a project root (searched in every open project), absolute starting with /projectName/, or native absolute paths |
 
 ## refreshAndSave
 
-Refresh files from disk and save them in Eclipse, triggering configured save actions (format on save, organize imports, etc.). Use this after modifying files externally to apply Eclipse formatting preferences automatically.
+Refresh files from disk and save them in Eclipse, triggering configured save actions (format on save, organize imports, etc.). Use this after modifying files externally to apply Eclipse formatting preferences automatically. A file that is not found or cannot be saved is reported as an error.
 
 Hints: destructive.
 
@@ -166,11 +166,11 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| paths | string | String | Yes | Comma-separated list of file paths relative to project root |
+| paths | string | String | Yes | Comma-separated list of file paths relative to a project root, or absolute starting with /projectName/ |
 
 ## run
 
-Run an Eclipse launch configuration. Async by default with file logging.
+Run an Eclipse launch configuration, or list the configurations when none is given. Async by default with file logging. An unknown or ambiguous configuration name is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
 
 Hints: non-destructive, open-world.
 
@@ -178,5 +178,5 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| configuration | string | String | No | Configuration name, if empty will return all configuration names |
-| waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120s). Default: false |
+| configuration | string | String | No | Configuration name (exact, then case-insensitive, then unique partial match); if empty, returns all configuration names |
+| waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120 seconds). Default: false |

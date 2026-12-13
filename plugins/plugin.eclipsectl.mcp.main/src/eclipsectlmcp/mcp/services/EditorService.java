@@ -434,6 +434,7 @@ public class EditorService
 
                 IEditorPart editor = IDE.openEditor(page, file);
 
+                Integer shownLine = null;
                 if (lineNumber != null && lineNumber > 0 && editor instanceof ITextEditor textEditor)
                 {
                     IDocument document = textEditor.getDocumentProvider()
@@ -444,13 +445,19 @@ public class EditorService
                         int offset = document.getLineOffset(line);
                         int length = document.getLineLength(line);
                         textEditor.selectAndReveal(offset, length);
+                        shownLine = line + 1;
                     }
                 }
 
                 String displayPath = file.getFullPath().toString();
+                if (shownLine != null)
+                {
+                    return "Opened " + displayPath + " at line " + shownLine
+                            + (shownLine.intValue() != lineNumber.intValue() ? " (last line; requested " + lineNumber + ")" : "");
+                }
                 if (lineNumber != null && lineNumber > 0)
                 {
-                    return "Opened " + displayPath + " at line " + lineNumber;
+                    return "Opened " + displayPath + " (not a text editor: line " + lineNumber + " not selected)";
                 }
                 return "Opened " + displayPath;
             }
@@ -477,7 +484,7 @@ public class EditorService
 
                 if (page == null)
                 {
-                    return "No active workbench page.";
+                    return ToolExecution.error("Error: No active workbench page.");
                 }
 
                 IEditorReference[] editorRefs = page.getEditorReferences();

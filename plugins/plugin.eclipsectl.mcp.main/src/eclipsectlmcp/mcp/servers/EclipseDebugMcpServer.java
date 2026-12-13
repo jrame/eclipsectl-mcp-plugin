@@ -56,7 +56,7 @@ public class EclipseDebugMcpServer {
 		destructive = false
 	)
 	public String addBreakpoint(
-			@ToolParam(name = "filePath", description = "Path to the file (relative or absolute)", required = true) String filePath,
+			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
 			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
 			@ToolParam(name = "projectName", description = "Optional project name for path resolution", required=false) String projectName,
 			@ToolParam(name = "condition", description = "Optional breakpoint condition expression (e.g., 'userId == null')", required=false) String condition,
@@ -70,8 +70,8 @@ public class EclipseDebugMcpServer {
 		idempotent = true
 	)
 	public String removeBreakpoint(
-			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
-			@ToolParam(name = "lineNumber", description = "Line number", required = true, type="integer") int lineNumber,
+			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
+			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
 			@ToolParam(name = "projectName", description = "Optional project name", required=false) String projectName) {
 		return breakpointService.removeBreakpoint(filePath, lineNumber, projectName);
 	}
@@ -92,8 +92,8 @@ public class EclipseDebugMcpServer {
 		idempotent = true
 	)
 	public String enableBreakpoint(
-			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
-			@ToolParam(name = "lineNumber", description = "Line number", required = true, type="integer") int lineNumber,
+			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
+			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
 			@ToolParam(name = "projectName", description = "Optional project name", required=false) String projectName) {
 		return breakpointService.enableBreakpoint(filePath, lineNumber, projectName);
 	}
@@ -105,8 +105,8 @@ public class EclipseDebugMcpServer {
 		idempotent = true
 	)
 	public String disableBreakpoint(
-			@ToolParam(name = "filePath", description = "Path to the file", required = true) String filePath,
-			@ToolParam(name = "lineNumber", description = "Line number", required = true, type="integer") int lineNumber,
+			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
+			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
 			@ToolParam(name = "projectName", description = "Optional project name", required=false) String projectName) {
 		return breakpointService.disableBreakpoint(filePath, lineNumber, projectName);
 	}
@@ -167,13 +167,14 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "runDebug",
-		description = "Launch a debug configuration by name. Async by default with file logging. Use listDebugConfigurations to see available configurations.",
+		description = "Launch a debug configuration by name. Async by default with file logging. Use listRunConfigurations to see available configurations. "
+				+ "An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).",
 		destructive = false,
 		openWorld = true
 	)
 	public String runDebug(
-			@ToolParam(name = "configName", description = "Name of the debug configuration", required = true) String configName,
-			@ToolParam(name = "waitForCompletion", description = "If true, waits for the process to terminate (max 120s). Default: false", required = false, type = "boolean") Boolean waitForCompletion) {
+			@ToolParam(name = "configName", description = "Name of the debug configuration (case-insensitive)", required = true) String configName,
+			@ToolParam(name = "waitForCompletion", description = "If true, waits for the process to terminate (max 120 seconds). Default: false", required = false, type = "boolean") Boolean waitForCompletion) {
 		return sessionControlService.runDebug(configName, waitForCompletion != null && waitForCompletion);
 	}
 
@@ -325,11 +326,12 @@ public class EclipseDebugMcpServer {
 
 	@Tool(
 		name = "evaluateExpression",
-		description = "Evaluate an expression in the current debug context (limited implementation - use getVariables for simple variable inspection)",
-		readOnly = true
+		description = "Evaluate a Java expression in a stack frame of the suspended debug session with the Eclipse JDT evaluation engine (waits up to 30 seconds) and return its value and type. "
+				+ "The expression runs in the debugged program and may change its state (e.g. a method call). Compilation and evaluation failures are reported as errors.",
+		openWorld = true
 	)
 	public String evaluateExpression(
-			@ToolParam(name = "expression", description = "Expression to evaluate", required = true) String expression,
+			@ToolParam(name = "expression", description = "Java expression to evaluate in the frame context (e.g. 'args.length', 'list.size() > 2')", required = true) String expression,
 			@ToolParam(name = "stackFrameIndex", description = "Index of the stack frame (0 = top, default 0)", type="integer", required=false) Integer stackFrameIndex) {
 		return inspectionService.evaluateExpression(expression, stackFrameIndex);
 	}

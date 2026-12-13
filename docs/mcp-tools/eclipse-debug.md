@@ -18,7 +18,7 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file (relative or absolute) |
+| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
 | lineNumber | integer | int | Yes | Line number (1-based) |
 | projectName | string | String | No | Optional project name for path resolution |
 | condition | string | String | No | Optional breakpoint condition expression (e.g., 'userId == null') |
@@ -55,8 +55,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file |
-| lineNumber | integer | int | Yes | Line number |
+| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
+| lineNumber | integer | int | Yes | Line number (1-based) |
 | projectName | string | String | No | Optional project name |
 
 ## enableBreakpoint
@@ -69,21 +69,21 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file |
-| lineNumber | integer | int | Yes | Line number |
+| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
+| lineNumber | integer | int | Yes | Line number (1-based) |
 | projectName | string | String | No | Optional project name |
 
 ## evaluateExpression
 
-Evaluate an expression in the current debug context (limited implementation - use getVariables for simple variable inspection)
+Evaluate a Java expression in a stack frame of the suspended debug session with the Eclipse JDT evaluation engine (waits up to 30 seconds) and return its value and type. The expression runs in the debugged program and may change its state (e.g. a method call). Compilation and evaluation failures are reported as errors.
 
-Hints: read-only, idempotent.
+Hints: destructive, open-world.
 
 Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| expression | string | String | Yes | Expression to evaluate |
+| expression | string | String | Yes | Java expression to evaluate in the frame context (e.g. 'args.length', 'list.size() &gt; 2') |
 | stackFrameIndex | integer | Integer | No | Index of the stack frame (0 = top, default 0) |
 
 ## getDebugStatus
@@ -224,8 +224,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file |
-| lineNumber | integer | int | Yes | Line number |
+| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
+| lineNumber | integer | int | Yes | Line number (1-based) |
 | projectName | string | String | No | Optional project name |
 
 ## resume
@@ -240,7 +240,7 @@ No parameters.
 
 ## runDebug
 
-Launch a debug configuration by name. Async by default with file logging. Use listDebugConfigurations to see available configurations.
+Launch a debug configuration by name. Async by default with file logging. Use listRunConfigurations to see available configurations. An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
 
 Hints: non-destructive, open-world.
 
@@ -248,8 +248,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| configName | string | String | Yes | Name of the debug configuration |
-| waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120s). Default: false |
+| configName | string | String | Yes | Name of the debug configuration (case-insensitive) |
+| waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120 seconds). Default: false |
 
 ## selectThread
 

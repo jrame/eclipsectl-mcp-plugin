@@ -35,7 +35,7 @@ public class ProjectLayoutService {
         IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject(projectName);
         if (project == null || !project.exists())
         {
-            return "Project '" + projectName + "' not found.";
+            return ToolExecution.error("Error: Project '" + projectName + "' not found.");
         }
 
         StringBuilder result = new StringBuilder();

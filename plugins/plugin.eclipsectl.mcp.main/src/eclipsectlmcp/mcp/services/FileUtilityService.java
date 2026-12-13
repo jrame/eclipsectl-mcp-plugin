@@ -3,6 +3,8 @@ package eclipsectlmcp.mcp.services;
 import eclipsectlmcp.mcp.ToolExecution;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 import org.eclipse.core.resources.IContainer;
@@ -13,9 +15,9 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.e4.core.di.annotations.Creatable;
-import org.eclipse.jdt.core.IJavaProject;
 
 import eclipsectlmcp.tools.ResourceUtilities;
 
@@ -83,94 +85,185 @@ public class FileUtilityService extends CodeEditingServiceBase
 	    }
 	}
 
+	/**
+	 * Refreshes workspace resources from the file system. Paths that are not (yet) in the workspace but exist on
+	 * disk are picked up by refreshing their nearest workspace ancestor. Unknown paths and refresh failures are
+	 * reported as errors, after the other paths were refreshed.
+	 */
 	public String refresh(String paths) {
-		StringBuilder result = new StringBuilder();
+		if (paths == null || paths.isBlank()) {
+			return ToolExecution.error("Error: path cannot be empty.");
+		}
+		StringBuilder refreshedLines = new StringBuilder();
+		List<String> failures = new ArrayList<>();
 		int refreshedCount = 0;
 
-		for (String filePath : paths.split(",")) {
-			filePath = filePath.trim();
+		for (String rawPath : paths.split(",")) {
+			String filePath = rawPath.trim();
 			if (filePath.isEmpty()) continue;
 
-			boolean found = false;
-			for (IJavaProject project : CodeAnalysisService.getAvailableJavaProjects()) {
+			List<IResource> targets = refreshTargets(filePath);
+			if (targets.isEmpty()) {
+				failures.add("Not found: " + filePath);
+				continue;
+			}
+			for (IResource resource : targets) {
 				try {
-					IResource resource = findResourceInProject(project.getProject(), filePath);
-					if (resource == null || !resource.exists()) continue;
-
-					found = true;
-					int depth = (resource instanceof IContainer) ? IResource.DEPTH_INFINITE : IResource.DEPTH_ZERO;
-					resource.refreshLocal(depth, null);
-
-					if (resource instanceof IFile) {
-						IContainer parent = resource.getParent();
-						while (parent != null && !(parent instanceof IWorkspaceRoot)) {
-							parent.refreshLocal(IResource.DEPTH_ONE, null);
-							parent = parent.getParent();
-						}
-						if (ResourcesPlugin.getWorkspace().isAutoBuilding()) {
-							resource.touch(null);
-						}
-					}
-
+					refreshResource(resource);
 					refreshedCount++;
 					String type = (resource instanceof IContainer) ? "folder" : "file";
-					result.append("Refreshed ").append(type).append(": ").append(project.getProject().getName())
-						.append("/").append(resource.getProjectRelativePath()).append("\n");
+					refreshedLines.append("Refreshed ").append(type).append(": ").append(resource.getProject().getName())
+						.append("/").append(resource.getProjectRelativePath())
+						.append(resource.exists() ? "" : " (not on disk: removed from the workspace)").append("\n");
 				} catch (Exception e) {
-					result.append(ToolExecution.error("Error refreshing ")).append(filePath)
-						.append(" in ").append(project.getProject().getName())
-						.append(": ").append(e.getMessage()).append("\n");
+					failures.add("Error refreshing " + filePath + " in " + resource.getProject().getName() + ": " + e.getMessage());
 				}
-			}
-			if (!found) {
-				result.append("Not found: ").append(filePath).append("\n");
 			}
 		}
 
-		if (refreshedCount == 0) {
-			return "No files/folders found to refresh for: " + paths;
+		if (refreshedCount == 0 && failures.isEmpty()) {
+			return ToolExecution.error("Error: path cannot be empty.");
 		}
-		return "Refreshed " + refreshedCount + " resource(s):\n" + result.toString().trim();
+		StringBuilder result = new StringBuilder();
+		result.append("Refreshed ").append(refreshedCount).append(" resource(s)").append(refreshedCount > 0 ? ":\n" : ".\n")
+			.append(refreshedLines);
+		if (failures.isEmpty()) {
+			return result.toString().trim();
+		}
+		failures.forEach(failure -> result.append(failure).append("\n"));
+		return ToolExecution.error(result.toString().trim());
+	}
+
+	/** Workspace resources designated by a path; handles of resources still missing from the workspace are included if they exist on disk. */
+	private List<IResource> refreshTargets(String filePath) {
+		IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
+		List<IResource> targets = new ArrayList<>();
+		boolean nativeAbsolute = filePath.matches("^[A-Za-z]:[\\\\/].*") || filePath.startsWith("\\\\");
+		if (filePath.startsWith("/") && !nativeAbsolute) {
+			IPath path = IPath.fromPortableString(filePath);
+			IProject project = path.segmentCount() > 0 ? root.getProject(path.segment(0)) : null;
+			if (project != null && project.isOpen()) {
+				IResource member = root.findMember(path);
+				if (member != null) return List.of(member);
+				IResource onDisk = handleOnDisk(project, path.removeFirstSegments(1));
+				if (onDisk != null) return List.of(onDisk);
+			}
+		}
+		if (nativeAbsolute || filePath.startsWith("/")) {
+			java.net.URI location = IPath.fromOSString(filePath).toFile().toURI();
+			for (IResource resource : root.findContainersForLocationURI(location)) {
+				if (!(resource instanceof IWorkspaceRoot) && resource.getProject().isOpen()) targets.add(resource);
+			}
+			for (IResource resource : root.findFilesForLocationURI(location)) {
+				if (resource.getProject().isOpen()) targets.add(resource);
+			}
+			targets.removeIf(resource -> !resource.exists()
+					&& (resource.getLocation() == null || !resource.getLocation().toFile().exists()));
+			if (!targets.isEmpty()) return targets;
+		}
+		for (IProject project : root.getProjects()) {
+			if (!project.isOpen()) continue;
+			IResource resource = findResourceInProject(project, filePath);
+			if (resource == null && !nativeAbsolute && !filePath.startsWith("/")) {
+				resource = handleOnDisk(project, IPath.fromPortableString(filePath.replace('\\', '/')));
+			}
+			if (resource != null) targets.add(resource);
+		}
+		return targets;
+	}
+
+	/** A file or folder handle for a project-relative path that exists on disk, or {@code null}. */
+	private static IResource handleOnDisk(IProject project, IPath relative) {
+		if (relative.isEmpty() || project.getLocation() == null) return null;
+		java.io.File file = project.getLocation().append(relative).toFile();
+		if (!file.exists()) return null;
+		return file.isDirectory() ? project.getFolder(relative) : project.getFile(relative);
+	}
+
+	private static void refreshResource(IResource resource) throws CoreException {
+		if (!resource.exists()) {
+			// New on disk: refresh the nearest ancestor known to the workspace so that the whole new subtree is added.
+			IContainer ancestor = resource.getParent();
+			while (ancestor != null && !ancestor.exists()) ancestor = ancestor.getParent();
+			if (ancestor != null) ancestor.refreshLocal(IResource.DEPTH_INFINITE, null);
+			return;
+		}
+		int depth = (resource instanceof IContainer) ? IResource.DEPTH_INFINITE : IResource.DEPTH_ZERO;
+		resource.refreshLocal(depth, null);
+		if (resource instanceof IFile && resource.exists()) {
+			IContainer parent = resource.getParent();
+			while (parent != null && !(parent instanceof IWorkspaceRoot)) {
+				parent.refreshLocal(IResource.DEPTH_ONE, null);
+				parent = parent.getParent();
+			}
+			if (ResourcesPlugin.getWorkspace().isAutoBuilding()) {
+				resource.touch(null);
+			}
+		}
 	}
 
     public String refreshAndSave(String paths) {
+        if (paths == null || paths.isBlank()) {
+            return ToolExecution.error("Error: paths cannot be empty.");
+        }
         StringBuilder result = new StringBuilder();
+        boolean failed = false;
         for (String filePath : paths.split(",")) {
             filePath = filePath.trim();
             if (filePath.isEmpty()) continue;
             try {
-                IFile file = findFileInProjects(filePath);
+                IFile file = ResourceUtilities.findFile(null, filePath);
+                if (file == null) {
+                    file = findFileInProjects(filePath);
+                }
                 if (file == null || !file.exists()) {
                     result.append("File not found: ").append(filePath).append("\n");
+                    failed = true;
                     continue;
                 }
 
                 final IFile theFile = file;
                 final String thePath = filePath;
+                String[] outcome = new String[1];
                 sync.syncExec(() -> {
                     try {
                         // Resetting the document from disk would discard unsaved typing: refuse instead.
                         UnsavedChangesGuard.requireNoUnsavedChanges(theFile);
                         theFile.refreshLocal(IResource.DEPTH_ZERO, null);
-                        org.eclipse.ui.IWorkbenchPage page = org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow().getActivePage();
-                        if (page == null) return;
+                        org.eclipse.ui.IWorkbenchWindow window = org.eclipse.ui.PlatformUI.getWorkbench().getActiveWorkbenchWindow();
+                        org.eclipse.ui.IWorkbenchPage page = window == null ? null : window.getActivePage();
+                        if (page == null) {
+                            outcome[0] = "Error saving " + thePath + ": no active workbench page";
+                            return;
+                        }
 
                         org.eclipse.ui.IEditorPart editor = org.eclipse.ui.ide.IDE.openEditor(page, theFile);
-                        if (editor != null) {
-                            if (editor instanceof org.eclipse.ui.texteditor.ITextEditor textEditor) {
-                                textEditor.getDocumentProvider().resetDocument(editor.getEditorInput());
-                            }
-                            editor.doSave(new NullProgressMonitor());
-                            result.append("OK: ").append(thePath).append("\n");
+                        if (editor == null) {
+                            outcome[0] = "Error saving " + thePath + ": no editor could be opened";
+                            return;
                         }
+                        if (editor instanceof org.eclipse.ui.texteditor.ITextEditor textEditor) {
+                            textEditor.getDocumentProvider().resetDocument(editor.getEditorInput());
+                        }
+                        editor.doSave(new NullProgressMonitor());
                     } catch (Exception e) {
-                        result.append(ToolExecution.error("Error saving ")).append(thePath).append(": ").append(e.getMessage()).append("\n");
+                        outcome[0] = "Error saving " + thePath + ": " + e.getMessage();
                     }
                 });
+                if (outcome[0] != null) {
+                    result.append(outcome[0]).append("\n");
+                    failed = true;
+                } else {
+                    result.append("OK: ").append(thePath).append("\n");
+                }
             } catch (Exception e) {
-                result.append(ToolExecution.error("Error: ")).append(filePath).append(": ").append(e.getMessage()).append("\n");
+                result.append("Error: ").append(filePath).append(": ").append(e.getMessage()).append("\n");
+                failed = true;
             }
         }
-        return result.length() == 0 ? "No files processed" : result.toString();
+        if (result.length() == 0) {
+            return ToolExecution.error("Error: paths cannot be empty.");
+        }
+        return failed ? ToolExecution.error(result.toString()) : result.toString();
     }
 }

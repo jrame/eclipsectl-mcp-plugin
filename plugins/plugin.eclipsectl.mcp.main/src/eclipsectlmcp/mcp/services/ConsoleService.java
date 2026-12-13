@@ -9,7 +9,8 @@ import java.util.Optional;
 
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.e4.core.di.annotations.Creatable;
-import org.eclipse.e4.ui.di.UISynchronize;
+import eclipsectlmcp.mcp.ToolExecution;
+import eclipsectlmcp.tools.UISynchronizeCallable;
 import org.eclipse.jface.text.IDocument;
 import org.eclipse.ui.IWorkbench;
 import org.eclipse.ui.IWorkbenchWindow;
@@ -35,7 +36,7 @@ public class ConsoleService
     @Inject
     ILog logger;
     @Inject
-    UISynchronize sync;
+    UISynchronizeCallable sync;
 
     /**
      * Safely logs an error message, handling cases where the logger bundle is null (e.g., in tests).
@@ -116,7 +117,15 @@ public class ConsoleService
 		    
 		    if (consoles.length == 0) 
 		    {
-		        throw new RuntimeException("No consoles found in the Eclipse workspace.");
+		        if (consoleName != null && !consoleName.trim().isEmpty()) 
+		        {
+		            result.setLength(0);
+		            result.append(ToolExecution.error("Error: No console found with name containing '" + consoleName
+		                    + "': there are no consoles in the Eclipse workspace."));
+		            return;
+		        }
+		        result.append("No consoles found in the Eclipse workspace.");
+		        return;
 		    }
 		    
 		    // Filter consoles based on parameters
@@ -134,7 +143,9 @@ public class ConsoleService
 		        }
 		        if (targetConsoles.isEmpty()) 
 		        {
-		            throw new RuntimeException("No console found with name containing '" + consoleName + "'.");
+		            result.setLength(0);
+		            result.append(ToolExecution.error("Error: No console found with name containing '" + consoleName + "'."));
+		            return;
 		        }
 		    } 
 		    else if (finalIncludeAllConsoles) 
@@ -173,7 +184,8 @@ public class ConsoleService
 		    }
 		    if (targetConsoles.isEmpty()) 
 		    {
-		        throw new RuntimeException("No applicable consoles found to retrieve output from.");
+		        result.append("No applicable consoles found to retrieve output from.");
+		        return;
 		    }
 		    
 		    // Process each target console
@@ -218,7 +230,8 @@ public class ConsoleService
 		} 
 		catch (Exception e) 
 		{
-		    throw new RuntimeException( e );
+		    result.setLength(0);
+		    result.append(ToolExecution.error("Error reading console output: " + e.getMessage()));
 		}
 	}
     

@@ -167,7 +167,9 @@ public class DebugInspectionService extends DebugServiceBase {
 	 */
 	public String evaluateExpression(String expression, Integer stackFrameIndex) {
 		try {
-			return uiSync.syncCall(() -> {
+			// Locate the frame on the UI thread like the other inspections, but evaluate outside it: the engine
+			// runs the expression in the debuggee and this call waits for its evaluation thread.
+			Object located = uiSync.syncCall(() -> {
 				if (expression == null || expression.trim().isEmpty()) {
 					return ToolExecution.error("Error: Expression cannot be empty");
 				}
@@ -190,37 +192,16 @@ public class DebugInspectionService extends DebugServiceBase {
 				}
 
 				IStackFrame frame = frames[frameIndex];
-
-				// For Java frames, we would use ASTEvaluationEngine here
-				// However, that requires more complex setup with ICompiledExpression
-				// For now, we'll return a message indicating evaluation would happen here
-				// Full implementation would require:
-				// 1. Get IJavaStackFrame
-				// 2. Create ASTEvaluationEngine
-				// 3. Compile expression
-				// 4. Evaluate in frame context
-				// 5. Return result
-
-				if (frame instanceof IJavaStackFrame) {
-					IJavaStackFrame jFrame = (IJavaStackFrame) frame;
-
-					// Try simple variable lookup first
-					IVariable[] variables = frame.getVariables();
-					for (IVariable var : variables) {
-						if (var.getName().equals(expression)) {
-							String value = var.getValue().getValueString();
-							String type = var.getValue().getReferenceTypeName();
-							return String.format("%s = %s (%s)", expression, value, type);
-						}
-					}
-
-					// For complex expressions, we'd need ASTEvaluationEngine
-					return ToolExecution.error("Error: Expression evaluation requires ASTEvaluationEngine (not yet fully implemented). " +
-							"Try using getVariables to inspect local variables instead.");
+				if (!(frame instanceof IJavaStackFrame)) {
+					return ToolExecution.error("Error: Expression evaluation only supported for Java debug sessions.");
 				}
-
-				return ToolExecution.error("Error: Expression evaluation only supported for Java debug sessions.");
+				return frame;
 			});
+			if (!(located instanceof IJavaStackFrame frame)) {
+				return String.valueOf(located);
+			}
+			JavaExpressionEvaluator.Outcome outcome = JavaExpressionEvaluator.evaluate(frame, expression.strip());
+			return outcome.error() ? ToolExecution.error(outcome.text()) : outcome.text();
 		} catch (Exception e) {
 			logger.error("Error evaluating expression", e);
 			return ToolExecution.error("Error: " + e.getMessage());

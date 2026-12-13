@@ -44,10 +44,10 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | filePath | string | String | Yes | Java file relative to project, /project/path, or native absolute path |
 | offset | integer | int | Yes | Zero-based UTF-16 offset in the saved Java source |
-| newName | string | String | No | newName |
-| returnType | string | String | No | returnType |
-| visibility | string | String | No | Visibility: public, protected, private or package |
-| parameters | string | String | No | JSON array in desired order: {"oldIndex":0,"name":"value","type":"int"}; new parameters use oldIndex -1 and defaultValue; &#91;&#93; removes all parameters |
+| newName | string | String | No | Optional new method name; omitted keeps the current name |
+| returnType | string | String | No | Optional new return type as Java source (e.g. 'void', 'List&lt;String&gt;'); omitted keeps the current type |
+| visibility | string | String | No | Optional visibility: public, protected, private or package; omitted keeps the current visibility |
+| parameters | string | String | No | Optional JSON array text in the desired order: {"oldIndex":0,"name":"value","type":"int"}; new parameters use oldIndex -1 and defaultValue; &#91;&#93; removes all parameters; omitted keeps the parameters |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
 
@@ -64,8 +64,8 @@ Input schema type: object.
 | filePath | string | String | Yes | Java file relative to project, /project/path, or native absolute path |
 | offset | integer | int | Yes | Zero-based UTF-16 offset in the saved Java source |
 | length | integer | int | Yes | Selection length in UTF-16 code units (positive) |
-| constantName | string | String | Yes | constantName |
-| visibility | string | String | No | Visibility: public, protected, private or package |
+| constantName | string | String | Yes | Name of the new static final field (a Java identifier, e.g. MAX&#95;SIZE) |
+| visibility | string | String | No | Visibility of the constant: public, protected, private (default) or package |
 | replaceAll | boolean | Boolean | No | Replace all matching occurrences (plugin default: false) |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
@@ -100,7 +100,7 @@ Input schema type: object.
 | filePath | string | String | Yes | Java file relative to project, /project/path, or native absolute path |
 | offset | integer | int | Yes | Zero-based UTF-16 offset in the saved Java source |
 | length | integer | int | Yes | Selection length in UTF-16 code units (positive) |
-| variableName | string | String | Yes | variableName |
+| variableName | string | String | Yes | Name of the new local variable (a Java identifier) |
 | replaceAll | boolean | Boolean | No | Replace all matching occurrences (plugin default: false) |
 | declareFinal | boolean | Boolean | No | Declare the extracted variable final (plugin default: false) |
 | projectName | string | String | No | Optional project name |
@@ -177,7 +177,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | filePath | string | String | Yes | Java file relative to project, /project/path, or native absolute path |
 | offset | integer | int | Yes | Zero-based UTF-16 offset in the saved Java source |
-| newName | string | String | Yes | newName |
+| newName | string | String | Yes | The new field name (a Java identifier) |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
 
@@ -207,7 +207,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | filePath | string | String | Yes | Java file relative to project, /project/path, or native absolute path |
 | offset | integer | int | Yes | Zero-based UTF-16 offset in the saved Java source |
-| newName | string | String | Yes | newName |
+| newName | string | String | Yes | The new method name (a Java identifier) |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
 
@@ -237,7 +237,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | filePath | string | String | Yes | Java file path or unique simple class name (for named selection) |
 | offset | integer | Integer | No | Zero-based UTF-16 offset; exclusive with oldName, lineNumber and methodName |
-| newName | string | String | Yes | newName |
+| newName | string | String | Yes | The new variable or parameter name (a Java identifier) |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
 | oldName | string | String | No | Existing local variable or parameter name; requires lineNumber and/or methodName |

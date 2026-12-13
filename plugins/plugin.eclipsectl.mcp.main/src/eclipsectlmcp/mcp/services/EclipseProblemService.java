@@ -1,9 +1,11 @@
 package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
+import eclipsectlmcp.tools.ResourceUtilities;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
@@ -49,6 +51,9 @@ public class EclipseProblemService {
                 severity = "error";
             }
             severity = severity.toLowerCase().trim();
+            if (!List.of("error", "warning", "info", "all").contains(severity)) {
+                return ToolExecution.error("Error: Unknown severity '" + severity + "'. Use 'error', 'warning', 'info' or 'all'.");
+            }
             
             if (maxResults <= 0) {
                 maxResults = 10;
@@ -147,7 +152,7 @@ public class EclipseProblemService {
         try {
             IResource file = findFile(projectName, filePath);
             if (file == null) {
-                return "File not found: " + filePath;
+                return ToolExecution.error("Error: File not found: " + filePath);
             }
 
             IMarker[] markers = file.findMarkers(null, true, IResource.DEPTH_ZERO);
@@ -181,6 +186,18 @@ public class EclipseProblemService {
     }
 
     private IResource findFile(String projectName, String filePath) {
+        if (filePath == null || filePath.isBlank()) {
+            return null;
+        }
+        IFile resolved = ResourceUtilities.findFile(projectName, filePath);
+        boolean anyProject = projectName == null || projectName.isBlank();
+        if (resolved != null && (anyProject || resolved.getProject().getName().equals(projectName.strip()))) {
+            return resolved; // Relative, /projectName/ and native absolute paths.
+        }
+        IResource member = filePath.startsWith("/") ? ResourcesPlugin.getWorkspace().getRoot().findMember(filePath) : null;
+        if (member != null && member.exists() && member.getProject().isOpen()) {
+            return member; // A folder given as /projectName/path.
+        }
         IProject[] projects = ResourcesPlugin.getWorkspace().getRoot().getProjects();
         for (IProject project : projects) {
             if (!project.isOpen()) continue;

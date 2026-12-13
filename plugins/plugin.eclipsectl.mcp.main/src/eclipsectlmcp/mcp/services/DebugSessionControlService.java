@@ -48,9 +48,10 @@ public class DebugSessionControlService extends DebugServiceBase {
 							"Exit code: " + result.getExitCodeText() + "\n" +
 							"Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
 				}
-				return "Launch '" + configName + "' timed out after 120s (debug mode).\n" +
+				// The caller asked for the outcome and did not get it: report the wait as failed.
+				return ToolExecution.error("Error: Launch '" + configName + "' timed out after 120s (debug mode).\n" +
 						launchIdLine + "Log: " + logPath + "\n" +
-						"Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
+						"Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
 			}
 			return "Launch '" + configName + "' started (debug mode).\n" +
 					launchIdLine + "Log: " + logPath + "\n" +

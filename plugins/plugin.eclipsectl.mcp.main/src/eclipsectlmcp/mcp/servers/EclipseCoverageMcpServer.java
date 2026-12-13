@@ -28,13 +28,14 @@ public class EclipseCoverageMcpServer {
 
 	@Tool(
 		name = "runCoverage",
-		description = "Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed.",
+		description = "Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed. "
+				+ "An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).",
 		destructive = false,
 		openWorld = true
 	)
 	public String runCoverage(
-			@ToolParam(name = "configName", description = "Name of the launch configuration to run with coverage", required = true) String configName,
-			@ToolParam(name = "waitForCompletion", description = "If true, waits for termination (max 120s), then reports JUnit/TestNG test counts and exports the new JaCoCo .exec session to workspace .logs/eclipsectl (up to 15s for session availability). The output includes the absolute export path. Default: false", required = false, type = "boolean") Boolean waitForCompletion) {
+			@ToolParam(name = "configName", description = "Name of the launch configuration to run with coverage (case-insensitive)", required = true) String configName,
+			@ToolParam(name = "waitForCompletion", description = "If true, waits for termination (max 120 seconds), then reports JUnit/TestNG test counts and exports the new JaCoCo .exec session to workspace .logs/eclipsectl (up to 15s for session availability). The output includes the absolute export path. Default: false", required = false, type = "boolean") Boolean waitForCompletion) {
 		return coverageService.runCoverage(configName, waitForCompletion != null && waitForCompletion);
 	}
 

@@ -13,7 +13,7 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.e4.ui.di.UISynchronize;
+import eclipsectlmcp.tools.UISynchronizeCallable;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IPackageFragment;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
@@ -43,7 +43,7 @@ public abstract class CodeEditingServiceBase
     protected McpLogger mcpLogger;
 
     @Inject
-    protected UISynchronize sync;
+    protected UISynchronizeCallable sync;
 
     @Inject
     protected CodeAnalysisService codeAnalysisService;

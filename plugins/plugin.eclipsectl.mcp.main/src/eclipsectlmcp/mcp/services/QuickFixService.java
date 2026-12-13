@@ -3,6 +3,9 @@ package eclipsectlmcp.mcp.services;
 import eclipsectlmcp.mcp.ToolExecution;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 
 import org.eclipse.core.resources.IFile;
@@ -61,24 +64,24 @@ public class QuickFixService {
                 return "Problems not found in file: " + filePath;
             }
 
-            // Collect Quick Fixes for all markers
+            // Collect Quick Fixes for all markers. Indices restart at 1 on each line and count every fix of the
+            // line, exactly as applyQuickFix(lineNumber, fixIndex) does; problemId only filters what is shown.
             List<QuickFixInfo> quickFixes = new ArrayList<>();
-            int fixIndex = 1;
+            Map<Integer, Integer> lastIndexByLine = new HashMap<>();
+            String wantedId = problemId == null ? "" : problemId.strip();
 
             for (IMarker marker : markers) {
-                // Filter by problemId if specified
-                if (problemId != null && !problemId.isEmpty()) {
-                    String markerId = String.valueOf(marker.getId());
-                    if (!markerId.equals(problemId)) {
-                        continue;
-                    }
-                }
-
+                int markerLine = marker.getAttribute(IMarker.LINE_NUMBER, -1);
                 IMarkerResolution[] resolutions = IDE.getMarkerHelpRegistry().getResolutions(marker);
                 if (resolutions != null && resolutions.length > 0) {
                     for (IMarkerResolution resolution : resolutions) {
+                        int index = lastIndexByLine.merge(markerLine, 1, Integer::sum);
+                        if (!wantedId.isEmpty() && !wantedId.equals(String.valueOf(marker.getId()))) {
+                            continue;
+                        }
                         QuickFixInfo info = new QuickFixInfo();
-                        info.index = fixIndex++;
+                        info.index = index;
+                        info.problemId = marker.getId();
                         info.label = resolution.getLabel();
                         info.marker = marker;
                         info.resolution = resolution;
@@ -99,7 +102,9 @@ public class QuickFixService {
             }
 
             if (quickFixes.isEmpty()) {
-                return "Quick Fixes not found for problems in file: " + filePath;
+                return wantedId.isEmpty()
+                        ? "Quick Fixes not found for problems in file: " + filePath
+                        : "Quick Fixes not found for problem " + wantedId + " in file: " + filePath;
             }
 
             return formatQuickFixList(quickFixes, filePath);
@@ -197,7 +202,8 @@ public class QuickFixService {
      * Finds markers in a file, optionally filtering by line number.
      */
     private List<IMarker> findMarkers(IFile file, Integer lineNumber) throws CoreException {
-        List<IMarker> result = new ArrayList<>();
+        // The marker types overlap (JDT and m2e problems are subtypes of IMarker.PROBLEM): keep each marker once.
+        Map<Long, IMarker> result = new LinkedHashMap<>();
 
         for (String markerType : PROBLEM_MARKER_TYPES) {
             try {
@@ -212,7 +218,7 @@ public class QuickFixService {
                         }
                     }
 
-                    result.add(marker);
+                    result.putIfAbsent(marker.getId(), marker);
                 }
             } catch (CoreException e) {
                 if (logger != null) {
@@ -221,7 +227,7 @@ public class QuickFixService {
             }
         }
 
-        return result;
+        return new ArrayList<>(result.values());
     }
 
     /**
@@ -230,7 +236,8 @@ public class QuickFixService {
     private String formatQuickFixList(List<QuickFixInfo> quickFixes, String filePath) {
         StringBuilder result = new StringBuilder();
 
-        result.append("Quick Fixes Available: ").append(quickFixes.size()).append("\n\n");
+        result.append("Quick Fixes Available: ").append(quickFixes.size()).append("\n");
+        result.append("Indices are numbered per line: apply one with applyQuickFix and its line number and index.\n\n");
 
         for (QuickFixInfo fix : quickFixes) {
             result.append("[").append(fix.index).append("] ").append(fix.label).append("\n");
@@ -241,6 +248,7 @@ public class QuickFixService {
 
             result.append("    Type: ").append(fix.markerType).append("\n");
             result.append("    Location: ").append(filePath).append(":").append(fix.lineNumber).append("\n");
+            result.append("    Problem ID: ").append(fix.problemId).append("\n");
             result.append("    Problem: ").append(fix.problemMessage).append("\n");
             result.append("\n");
         }
@@ -265,6 +273,7 @@ public class QuickFixService {
      */
     private static class QuickFixInfo {
         int index;
+        long problemId;
         String label;
         String description;
         IMarker marker;

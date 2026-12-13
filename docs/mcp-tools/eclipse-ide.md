@@ -87,7 +87,7 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | fileNamePatterns | string or array of string | Object | No | Glob patterns. Accepts either an array (e.g. &#91;"&#42;.java", "pom.xml"&#93;) or a string (e.g. "&#42;.java, pom.xml"). If omitted, defaults to '&#42;' |
-| maxResults | string | String | No | Maximum number of results to return (default: 200) |
+| maxResults | integer | Integer | No | Maximum number of results to return (default: 200; 0 or less uses the default) |
 
 ## findTestClasses
 
@@ -125,8 +125,8 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | The name of the project to check (optional, if not specified checks all projects) |
-| severity | string | String | No | Filter by severity level: 'ERROR', 'WARNING', or 'ALL' (default: 'ALL') |
-| maxResults | integer | Integer | No | Maximum number of problems to return (default: 50) |
+| severity | string | String | No | Filter by severity level, case-insensitive: 'ERROR', 'WARNING', 'INFO' or 'ALL' (default: 'ALL') |
+| maxResults | integer | Integer | No | Maximum number of problems to return (default: 50; values below 1 use the default) |
 
 ## getConsoleOutput
 
@@ -138,8 +138,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| consoleName | string | String | No | Name of the specific console to retrieve (optional, leave empty for all or most recent console) |
-| maxLines | string | String | No | Maximum number of lines to retrieve (default: 100) |
+| consoleName | string | String | No | Optional text contained in the names of the consoles to retrieve; no matching console is an error. Leave empty for the most recent console (or all consoles with includeAllConsoles) |
+| maxLines | integer | Integer | No | Maximum number of recent lines to retrieve per console (default: 100) |
 | includeAllConsoles | boolean | Boolean | No | Whether to include output from all available consoles (default: false) |
 
 ## getCurrentlyOpenedFile
@@ -176,7 +176,7 @@ Input schema type: object.
 
 ## getJavaDoc
 
-Get the JavaDoc for the given compilation unit.  For example,a class B defined as a member type of a class A in package x.y should have athe fully qualified name "x.y.A.B".Note that in order to be found, a type name (or its top level enclosingtype name) must match its corresponding compilation unit name.
+Get the JavaDoc of a type and its members, from the source or the attached Javadoc (which may be fetched from a remote location). For example, a class B declared as a member type of a class A in package x.y has the fully qualified name "x.y.A.B". A type that is not found in any open Java project is reported as an error.
 
 Hints: read-only, idempotent, open-world.
 
@@ -184,11 +184,11 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| fullyQualifiedName | string | String | Yes | A fully qualified name of the compilation unit |
+| fullyQualifiedName | string | String | Yes | The fully qualified name of the type (e.g. 'java.util.List' or 'x.y.A.B') |
 
 ## getMethodCallHierarchy
 
-Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees).
+Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees). An unknown type or method, or an overloaded method name without methodSignature, is reported as an error.
 
 Hints: read-only, idempotent.
 
@@ -198,8 +198,8 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | fullyQualifiedClassName | string | String | Yes | The fully qualified name of the class containing the method |
 | methodName | string | String | Yes | The name of the method to analyze |
-| methodSignature | string | String | No | The signature of the method (optional) |
-| maxDepth | integer | Integer | No | Maximum depth of the call hierarchy to retrieve (default: 3) |
+| methodSignature | string | String | No | Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded |
+| maxDepth | integer | Integer | No | Maximum depth of the call hierarchy to retrieve (default: 3; values below 1 use the default) |
 
 ## getOpenEditors
 
@@ -348,7 +348,7 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | projectName | string | String | Yes | The name of the project containing the resource |
-| resourcePath | string | String | Yes | The path to the resource relative to the project root |
+| resourcePath | string | String | Yes | The path to the resource relative to the project root, or absolute starting with /projectName/ |
 
 ## runAllTests
 
@@ -361,7 +361,7 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | Optional project name to run tests from. If not specified, runs tests from all projects in the workspace. |
-| timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
 
 ## runClassTests
 
@@ -375,7 +375,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG |
-| timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
 | type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
 | debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 
@@ -406,7 +406,7 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | packageName | string | String | Yes | The fully qualified package name containing the tests |
-| timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
 | type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
 | debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 
@@ -423,7 +423,7 @@ Input schema type: object.
 | projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
 | className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
 | methodName | string | String | Yes | The name of the test method to run. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int). |
-| timeout | string | String | No | Maximum time in seconds to wait for test completion (default: 60) |
+| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
 | type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
 | debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
 

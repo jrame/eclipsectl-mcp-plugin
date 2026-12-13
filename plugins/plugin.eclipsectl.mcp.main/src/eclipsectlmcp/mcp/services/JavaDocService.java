@@ -53,6 +53,16 @@ public class JavaDocService {
         if (fullyQualifiedClassName == null || fullyQualifiedClassName.isEmpty()) {
             return ToolExecution.error("Error: Fully qualified class name cannot be null or empty.");
         }
+        boolean known = getAvailableJavaProjects().stream().anyMatch(project -> {
+            try {
+                return project.findType(fullyQualifiedClassName) != null;
+            } catch (JavaModelException e) {
+                return false;
+            }
+        });
+        if (!known) {
+            return ToolExecution.error("Error: Type '" + fullyQualifiedClassName + "' not found in the open Java projects.");
+        }
         return getAvailableJavaProjects().stream()
                 .map(project -> getAttachedJavadoc(fullyQualifiedClassName, project))
                 .filter(Objects::nonNull)

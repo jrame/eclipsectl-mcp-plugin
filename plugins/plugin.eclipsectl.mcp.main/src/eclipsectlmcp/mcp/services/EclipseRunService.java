@@ -1,6 +1,7 @@
 package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
+import eclipsectlmcp.tools.UISynchronizeCallable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -14,7 +15,6 @@ import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.e4.core.di.annotations.Creatable;
-import org.eclipse.e4.ui.di.UISynchronize;
 
 import jakarta.inject.Inject;
 
@@ -30,7 +30,7 @@ public class EclipseRunService {
     private ILog logger;
 
     @Inject
-    private UISynchronize sync;
+    private UISynchronizeCallable sync;
 
     @Inject
     private LaunchLogService launchLogService;
@@ -115,24 +115,27 @@ public class EclipseRunService {
         try {
             ILaunchConfiguration config = findLaunchConfiguration(configurationName);
             if (config == null) {
-                return "Launch configuration '" + configurationName + "' not found.\n" +
-                       "Use run() without parameters to see available configurations.";
+                return ToolExecution.error("Error: Launch configuration '" + configurationName + "' not found.\n" +
+                       "Use run without a configuration to see available configurations.");
             }
 
             // Launch in run mode on the UI thread
             ILaunch[] launchHolder = new ILaunch[1];
+            Exception[] launchFailure = new Exception[1];
             sync.syncExec(() -> {
                 try {
                     launchHolder[0] = launchLogService.capture(configurationName, "run",
                             () -> config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor()));
                 } catch (Exception e) {
                     logger.error("Error launching configuration: " + configurationName, e);
+                    launchFailure[0] = e;
                 }
             });
 
             ILaunch launch = launchHolder[0];
             if (launch == null) {
-                return ToolExecution.error("Error: Failed to launch configuration '" + configurationName + "'.");
+                return ToolExecution.error("Error: Failed to launch configuration '" + configurationName + "'"
+                        + (launchFailure[0] != null ? ": " + launchFailure[0].getMessage() : "."));
             }
 
             // Start file logging
@@ -147,9 +150,10 @@ public class EclipseRunService {
                            "Exit code: " + result.getExitCodeText() + "\n" +
                            "Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
                 } else {
-                    return "Launch '" + configurationName + "' timed out after 120s (run mode).\n" +
+                    // The caller asked for the outcome and did not get it: report the wait as failed.
+                    return ToolExecution.error("Error: Launch '" + configurationName + "' timed out after 120s (run mode).\n" +
                            launchIdLine + "Log: " + logPath + "\n" +
-                           "Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
+                           "Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
                 }
             } else {
                 return "Launch '" + configurationName + "' started (run mode).\n" +

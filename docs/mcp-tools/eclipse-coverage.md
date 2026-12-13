@@ -32,7 +32,7 @@ No parameters.
 
 ## runCoverage
 
-Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed.
+Launch a test configuration with EclEmma code coverage analysis enabled. Async by default with file logging. Requires EclEmma plugin to be installed. An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
 
 Hints: non-destructive, open-world.
 
@@ -40,5 +40,5 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| configName | string | String | Yes | Name of the launch configuration to run with coverage |
-| waitForCompletion | boolean | Boolean | No | If true, waits for termination (max 120s), then reports JUnit/TestNG test counts and exports the new JaCoCo .exec session to workspace .logs/eclipsectl (up to 15s for session availability). The output includes the absolute export path. Default: false |
+| configName | string | String | Yes | Name of the launch configuration to run with coverage (case-insensitive) |
+| waitForCompletion | boolean | Boolean | No | If true, waits for termination (max 120 seconds), then reports JUnit/TestNG test counts and exports the new JaCoCo .exec session to workspace .logs/eclipsectl (up to 15s for session availability). The output includes the absolute export path. Default: false |

@@ -3,7 +3,10 @@ package eclipsectlmcp.mcp.services;
 import eclipsectlmcp.mcp.ToolExecution;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
+import java.util.Locale;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
@@ -41,54 +44,18 @@ public class EclipseSearchService {
 
 	public static String openType(String typeName) {
 	    try {
-	        List<String> results = new ArrayList<>();
-	        IJavaSearchScope scope = SearchEngine.createWorkspaceScope();
-	        
-	        // Reproduire exactement la logique du dialogue Open Type
-	        String searchPattern = typeName;
-	        if (!searchPattern.contains("*") && !searchPattern.contains("?")) {
-	            searchPattern = "*" + searchPattern + "*"; // Recherche partielle comme Eclipse
+	        if (typeName == null || typeName.isBlank()) {
+	            return ToolExecution.error("Error: Type name cannot be empty.");
 	        }
-	        
-	        SearchEngine engine = new SearchEngine();
-	        engine.searchAllTypeNames(
-	            null, // tous les packages
-	            SearchPattern.R_EXACT_MATCH,
-	            searchPattern.toCharArray(),
-	            SearchPattern.R_PATTERN_MATCH | SearchPattern.R_CASE_SENSITIVE,
-	            IJavaSearchConstants.TYPE,
-	            scope,
-				new TypeNameMatchRequestor() {
-
-					@Override
-					public void acceptTypeNameMatch(TypeNameMatch match) {
-						String fullyQualifiedName = match.getFullyQualifiedName();
-						String className = match.getSimpleTypeName();
-
-						// Optionnel : chemin du fichier
-						String filePath = "";
-						try {
-							IResource resource = match.getType().getResource();
-							if (resource != null) {
-								filePath = resource.getFullPath().toString();
-							} else {
-								IPackageFragmentRoot root = (IPackageFragmentRoot) match.getType()
-										.getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
-								filePath = root.getPath().toString();
-							}
-						} catch (Exception e) {
-							filePath = "N/A";
-						}
-
-						results.add(className + " - " + fullyQualifiedName + " - " + filePath);
-					}
-
-				},
-	            IJavaSearchConstants.WAIT_UNTIL_READY_TO_SEARCH,
-	            new NullProgressMonitor()
-	        );
-	        
-	        if(results.isEmpty()) {
+	        Set<String> results = new LinkedHashSet<>();
+	        String text = typeName.strip();
+	        boolean wildcard = text.contains("*") || text.contains("?");
+	        // Like the Open Type dialog: a plain text matches anywhere in the name, and as a camel case abbreviation.
+	        searchTypeNames(wildcard ? text : "*" + text + "*", SearchPattern.R_PATTERN_MATCH | SearchPattern.R_CASE_SENSITIVE, results);
+	        if (!wildcard) {
+	            searchTypeNames(text, SearchPattern.R_CAMELCASE_MATCH, results);
+	        }
+	        if (results.isEmpty()) {
 	        	return "No types found for: " + typeName;
 	        }	        
 	        return String.join("\n", results);	    
@@ -97,6 +64,37 @@ public class EclipseSearchService {
             logger.error(e.getMessage(), e);
 	        return ToolExecution.error("Error in open type: " + e.getMessage());
 	    }
+	}
+
+	private static void searchTypeNames(String pattern, int matchRule, Set<String> results) throws JavaModelException {
+	    new SearchEngine().searchAllTypeNames(
+	        null, // every package
+	        SearchPattern.R_EXACT_MATCH,
+	        pattern.toCharArray(),
+	        matchRule,
+	        IJavaSearchConstants.TYPE,
+	        SearchEngine.createWorkspaceScope(),
+	        new TypeNameMatchRequestor() {
+	            @Override
+	            public void acceptTypeNameMatch(TypeNameMatch match) {
+	                String filePath;
+	                try {
+	                    IResource resource = match.getType().getResource();
+	                    if (resource != null) {
+	                        filePath = resource.getFullPath().toString();
+	                    } else {
+	                        IPackageFragmentRoot root = (IPackageFragmentRoot) match.getType()
+	                                .getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
+	                        filePath = root.getPath().toString();
+	                    }
+	                } catch (Exception e) {
+	                    filePath = "N/A";
+	                }
+	                results.add(match.getSimpleTypeName() + " - " + match.getFullyQualifiedName() + " - " + filePath);
+	            }
+	        },
+	        IJavaSearchConstants.WAIT_UNTIL_READY_TO_SEARCH,
+	        new NullProgressMonitor());
 	}
 
 	/**
@@ -114,9 +112,14 @@ public class EclipseSearchService {
     {
         int maxDepth = 1;
         try {
-            IMethod targetMethod = findTargetMethod(fullyQualifiedClassName, methodName, methodSignature);
+            IType type = findType(fullyQualifiedClassName);
+            if (type == null) {
+                return ToolExecution.error("Error: Type not found: " + fullyQualifiedClassName);
+            }
+            IMethod targetMethod = JavaMethodLookup.find(type, methodName, methodSignature);
             if (targetMethod == null) {
-                return "Method not found: " + fullyQualifiedClassName + "." + methodName;
+                return ToolExecution.error("Error: Method not found: " + fullyQualifiedClassName + "." + methodName
+                        + (methodSignature == null || methodSignature.isBlank() ? "" : " with parameters (" + methodSignature + ")"));
             }
             
             List<String> results = new ArrayList<>();
@@ -135,8 +138,10 @@ public class EclipseSearchService {
             
             return results.isEmpty() ? "No references found" : String.join("\n", results);
             
+        } catch (IllegalArgumentException e) {
+            return ToolExecution.error(e.getMessage());
         } catch (Exception e) {
-        	e.printStackTrace();
+            logger.error(e.getMessage(), e);
             return ToolExecution.error("Error: " + e.getMessage());
         }
     }
@@ -158,35 +163,19 @@ public class EclipseSearchService {
             return new IJavaProject[0];
         }
     }
-    private static IMethod findTargetMethod(String fullyQualifiedClassName, 
-            String methodName, 
-            String methodSignature) throws JavaModelException {
-
-		for (IJavaProject project : getAvailableJavaProjects()) {
-			IType type = project.findType(fullyQualifiedClassName);
-			if (type == null) {
-				continue;
-			}
-
-			// Si une signature de m�thode est fournie, l'utiliser pour trouver la m�thode exacte
-			if (methodSignature != null && !methodSignature.isEmpty()) {
-				IMethod targetMethod = type.getMethod(methodName, methodSignature.split(","));
-				if (targetMethod != null && targetMethod.exists()) {
-					return targetMethod;
-				}
-			} else {
-				// Essayer de trouver la m�thode sans signature
-				IMethod[] methods = type.getMethods();
-				for (IMethod method : methods) {
-					if (method.getElementName().equals(methodName)) {
-						return method;
-					}
-				}
-			}
-		}
-
-		return null;
-	}
+    /** The type with this fully qualified name in the first open Java project that knows it, or {@code null}. */
+    static IType findType(String fullyQualifiedClassName) throws JavaModelException {
+        if (fullyQualifiedClassName == null || fullyQualifiedClassName.isBlank()) {
+            return null;
+        }
+        for (IJavaProject project : getAvailableJavaProjects()) {
+            IType type = project.findType(fullyQualifiedClassName.strip());
+            if (type != null && type.exists()) {
+                return type;
+            }
+        }
+        return null;
+    }
 
 	private static void collectCallers(MethodWrapper[] wrappers, int currentDepth, int maxDepth, List<String> results) {
         if (wrappers == null) return;
@@ -303,23 +292,52 @@ public class EclipseSearchService {
                                          String projectName, String scope,
                                          boolean includeSubtypes) {
         try {
-            // Create search pattern
-            int searchFor = parseElementType(elementType);
-            int limitTo = org.eclipse.jdt.core.search.IJavaSearchConstants.REFERENCES;
+            if (elementName == null || elementName.isBlank()) {
+                return ToolExecution.error("Error: Element name cannot be empty.");
+            }
+            Integer searchFor = parseElementType(elementType);
+            if (searchFor == null) {
+                return ToolExecution.error("Error: Unknown element type '" + elementType
+                        + "'. Use 'type', 'method', 'field', 'package' or 'constructor'.");
+            }
+            boolean hasProject = projectName != null && !projectName.isBlank();
+            String effectiveScope = scope == null || scope.isBlank()
+                    ? (hasProject ? "project" : "workspace") : scope.strip().toLowerCase(Locale.ROOT);
+            IJavaSearchScope searchScope;
+            String scopeLabel;
+            if (effectiveScope.equals("workspace")) {
+                searchScope = SearchEngine.createWorkspaceScope();
+                scopeLabel = "Workspace";
+            } else if (effectiveScope.equals("project")) {
+                if (!hasProject) {
+                    return ToolExecution.error("Error: scope 'project' requires projectName.");
+                }
+                IJavaProject project = findJavaProject(projectName.strip());
+                if (project == null) {
+                    return ToolExecution.error("Error: Java project '" + projectName + "' not found or closed.");
+                }
+                searchScope = SearchEngine.createJavaSearchScope(new IJavaElement[] { project });
+                scopeLabel = "Project " + project.getElementName();
+            } else {
+                return ToolExecution.error("Error: Unknown scope '" + scope + "'. Use 'project' or 'workspace'.");
+            }
 
-            org.eclipse.jdt.core.search.SearchPattern pattern = org.eclipse.jdt.core.search.SearchPattern.createPattern(
-                elementName,
-                searchFor,
-                limitTo,
-                org.eclipse.jdt.core.search.SearchPattern.R_EXACT_MATCH
-            );
-
+            SearchPattern pattern = SearchPattern.createPattern(elementName.strip(), searchFor,
+                    IJavaSearchConstants.REFERENCES, SearchPattern.R_EXACT_MATCH);
             if (pattern == null) {
                 return ToolExecution.error("Error: Could not create search pattern for element: " + elementName);
             }
-
-            // Create search scope
-            org.eclipse.jdt.core.search.IJavaSearchScope searchScope = createSearchScope(projectName, scope);
+            if (includeSubtypes && searchFor == IJavaSearchConstants.TYPE) {
+                IType type = findType(elementName);
+                if (type == null) {
+                    return ToolExecution.error("Error: Type not found: " + elementName
+                            + " (includeSubtypes requires the fully qualified name of a workspace or library type)");
+                }
+                for (IType subtype : type.newTypeHierarchy(new NullProgressMonitor()).getAllSubtypes(type)) {
+                    pattern = SearchPattern.createOrPattern(pattern,
+                            SearchPattern.createPattern(subtype, IJavaSearchConstants.REFERENCES));
+                }
+            }
 
             // Collect results
             List<ReferenceMatch> matches = new ArrayList<>();
@@ -337,20 +355,11 @@ public class EclipseSearchService {
                 }
             };
 
-            // Execute search
-            org.eclipse.jdt.core.search.SearchEngine engine = new org.eclipse.jdt.core.search.SearchEngine();
-            engine.search(
-                pattern,
-                new org.eclipse.jdt.core.search.SearchParticipant[] {
-                    org.eclipse.jdt.core.search.SearchEngine.getDefaultSearchParticipant()
-                },
-                searchScope,
-                requestor,
-                new NullProgressMonitor()
-            );
+            new SearchEngine().search(pattern,
+                    new org.eclipse.jdt.core.search.SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
+                    searchScope, requestor, new NullProgressMonitor());
 
-            // Format results
-            return formatReferencesOutput(elementType, elementName, matches);
+            return formatReferencesOutput(elementType, elementName, scopeLabel, matches);
 
         } catch (Exception e) {
             logger.error("Error finding references", e);
@@ -359,42 +368,29 @@ public class EclipseSearchService {
     }
 
     /**
-     * Parses element type string to Eclipse search constant.
+     * Parses element type string to Eclipse search constant; {@code null} for an unknown type.
      */
-    private static int parseElementType(String elementType) {
-        return switch (elementType.toLowerCase()) {
-            case "type", "class", "interface", "enum" ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.TYPE;
-            case "method" ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.METHOD;
-            case "field" ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.FIELD;
-            case "package" ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.PACKAGE;
-            case "constructor" ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.CONSTRUCTOR;
-            default ->
-                org.eclipse.jdt.core.search.IJavaSearchConstants.TYPE;
+    private static Integer parseElementType(String elementType) {
+        if (elementType == null) {
+            return null;
+        }
+        return switch (elementType.strip().toLowerCase(Locale.ROOT)) {
+            case "type", "class", "interface", "enum" -> IJavaSearchConstants.TYPE;
+            case "method" -> IJavaSearchConstants.METHOD;
+            case "field" -> IJavaSearchConstants.FIELD;
+            case "package" -> IJavaSearchConstants.PACKAGE;
+            case "constructor" -> IJavaSearchConstants.CONSTRUCTOR;
+            default -> null;
         };
     }
 
-    /**
-     * Creates search scope based on parameters.
-     */
-    private static org.eclipse.jdt.core.search.IJavaSearchScope createSearchScope(String projectName, String scope) {
-        if ("project".equalsIgnoreCase(scope) && projectName != null && !projectName.isEmpty()) {
-            IJavaProject[] projects = getAvailableJavaProjects();
-            for (IJavaProject project : projects) {
-                if (project.getElementName().equals(projectName)) {
-                    return org.eclipse.jdt.core.search.SearchEngine.createJavaSearchScope(
-                        new IJavaElement[] { project }
-                    );
-                }
+    private static IJavaProject findJavaProject(String projectName) {
+        for (IJavaProject project : getAvailableJavaProjects()) {
+            if (project.getElementName().equals(projectName)) {
+                return project;
             }
         }
-
-        // Default to workspace scope
-        return org.eclipse.jdt.core.search.SearchEngine.createWorkspaceScope();
+        return null;
     }
 
     /**
@@ -434,16 +430,16 @@ public class EclipseSearchService {
     /**
      * Formats references output as a readable string.
      */
-    private static String formatReferencesOutput(String elementType, String elementName, List<ReferenceMatch> matches) {
+    private static String formatReferencesOutput(String elementType, String elementName, String scopeLabel, List<ReferenceMatch> matches) {
         if (matches.isEmpty()) {
-            return "No references found for " + elementType + ": " + elementName;
+            return "No references found for " + elementType + ": " + elementName + " (scope: " + scopeLabel + ")";
         }
 
         StringBuilder result = new StringBuilder();
         result.append("References Found: ").append(matches.size()).append("\n\n");
         result.append("Element: ").append(elementName).append("\n");
         result.append("Type: ").append(elementType).append("\n");
-        result.append("Scope: Workspace\n\n");
+        result.append("Scope: ").append(scopeLabel).append("\n\n");
         result.append("References by file:\n\n");
 
         // Group by file
@@ -464,7 +460,7 @@ public class EclipseSearchService {
             result.append("):\n");
 
             for (ReferenceMatch match : fileMatches) {
-                result.append("  Line ").append(match.lineNumber).append(": ");
+                result.append("  Line ").append(match.lineNumber > 0 ? String.valueOf(match.lineNumber) : "?").append(": ");
                 result.append(match.context != null ? match.context : "(context unavailable)");
                 result.append("\n");
             }
@@ -480,13 +476,9 @@ public class EclipseSearchService {
      */
     public static String getTypeHierarchy(String fullyQualifiedClassName) {
         try {
-            IType type = null;
-            for (IJavaProject project : getAvailableJavaProjects()) {
-                type = project.findType(fullyQualifiedClassName);
-                if (type != null) break;
-            }
+            IType type = findType(fullyQualifiedClassName);
             if (type == null) {
-                return "Type not found: " + fullyQualifiedClassName;
+                return ToolExecution.error("Error: Type not found: " + fullyQualifiedClassName);
             }
 
             ITypeHierarchy hierarchy = type.newTypeHierarchy(new NullProgressMonitor());
@@ -558,13 +550,9 @@ public class EclipseSearchService {
      */
     public static String getImplementations(String fullyQualifiedClassName, String methodName) {
         try {
-            IType type = null;
-            for (IJavaProject project : getAvailableJavaProjects()) {
-                type = project.findType(fullyQualifiedClassName);
-                if (type != null) break;
-            }
+            IType type = findType(fullyQualifiedClassName);
             if (type == null) {
-                return "Type not found: " + fullyQualifiedClassName;
+                return ToolExecution.error("Error: Type not found: " + fullyQualifiedClassName);
             }
 
             // Find all implementing types using type hierarchy

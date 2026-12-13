@@ -65,7 +65,7 @@ public class CoverageService {
 						() -> launchCoverageConfiguration(configName)));
 				if (launch == null) {
 					return ToolExecution.error("Error: Launch configuration '" + configName + "' not found. "
-							+ "Use listDebugConfigurations to see available configurations.");
+							+ "Use listRunConfigurations to see available configurations.");
 				}
 
 				// TestNG connects its result receiver through queued UI work after launch.
@@ -87,9 +87,10 @@ public class CoverageService {
 							return ToolExecution.error(summary + LaunchTestSummary.describe(launch) + "\nCoverage export failed: " + e.getMessage());
 						}
 					}
-					return "Launch '" + configName + "' timed out after 120s (coverage mode).\n" +
+					// The caller asked for the outcome and did not get it: report the wait as failed.
+					return ToolExecution.error("Error: Launch '" + configName + "' timed out after 120s (coverage mode).\n" +
 							launchIdLine + "Log: " + logPath + "\n" +
-							"Status: STILL RUNNING" + LaunchTestSummary.describe(launch);
+							"Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
 				}
 				return "Launch '" + configName + "' started (coverage mode).\n" +
 						launchIdLine + "Log: " + logPath + "\n" +
