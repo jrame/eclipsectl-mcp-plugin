@@ -56,14 +56,52 @@ public class ToolExecutor
 
     /**
      * Submits a tool invocation to the plugin-owned {@link ToolThreadPool}. The returned future
-     * supports {@code cancel(true)}, which interrupts the worker thread.
+     * supports {@code cancel(true)}, which interrupts the worker thread and cancels the invocation: UI-thread
+     * work it has not started yet is skipped and its {@link ToolExecution#monitor() progress monitors} report
+     * cancellation, so Eclipse operations stop instead of running on after the MCP call has returned.
      */
     public Future<Object> call( String name, Map<String, Object> args )
     {
         Method method = getFunctionCallbackByName( name ).orElseThrow( () -> new RuntimeException("Tool " + name + " not found!" ) );
         Object[] argValues = mapArguments( method, args == null ? Map.of() : args );
-        Callable<Object> task = () -> ToolExecution.capture( () -> invokeMethod( method, argValues ) );
-        return ToolThreadPool.get().submit( task );
+        ToolExecution.Cancellation cancellation = new ToolExecution.Cancellation();
+        Callable<Object> task = () -> ToolExecution.capture( cancellation, () -> invokeMethod( method, argValues ) );
+        return new InvocationFuture( ToolThreadPool.get().submit( task ), cancellation );
+    }
+
+    /** Future of one invocation; cancelling it also cancels the invocation's {@link ToolExecution.Cancellation}. */
+    private record InvocationFuture( Future<Object> delegate, ToolExecution.Cancellation cancellation ) implements Future<Object>
+    {
+        @Override
+        public boolean cancel( boolean mayInterruptIfRunning )
+        {
+            cancellation.cancel();
+            return delegate.cancel( mayInterruptIfRunning );
+        }
+
+        @Override
+        public boolean isCancelled()
+        {
+            return delegate.isCancelled();
+        }
+
+        @Override
+        public boolean isDone()
+        {
+            return delegate.isDone();
+        }
+
+        @Override
+        public Object get() throws InterruptedException, ExecutionException
+        {
+            return delegate.get();
+        }
+
+        @Override
+        public Object get( long timeout, TimeUnit unit ) throws InterruptedException, ExecutionException, TimeoutException
+        {
+            return delegate.get( timeout, unit );
+        }
     }
 
     /**
