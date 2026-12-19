@@ -40,6 +40,7 @@ import org.eclipse.ui.IWorkbenchPage;
 import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.part.FileEditorInput;
 
+import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.tools.ResourceUtilities;
 
 
@@ -192,7 +193,8 @@ public class RefactoringService extends CodeEditingServiceBase
                 throw new RuntimeException("Error creating refactoring: " + status.getMessageMatchingSeverity(RefactoringStatus.FATAL));
             }
 
-            IProgressMonitor monitor = new NullProgressMonitor();
+            // Analysis stops once the MCP time limit elapses; applying the change is never interrupted.
+            IProgressMonitor monitor = ToolExecution.monitor();
             RefactoringStatus checkStatus = refactoring.checkInitialConditions(monitor);
             if (checkStatus.hasFatalError())
             {
@@ -206,9 +208,10 @@ public class RefactoringService extends CodeEditingServiceBase
             }
 
             Change change = refactoring.createChange(monitor);
-            change.perform(monitor);
+            ToolExecution.checkCancelled();
+            change.perform(new NullProgressMonitor());
 
-            project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
+            project.refreshLocal(IResource.DEPTH_INFINITE, new NullProgressMonitor());
 
             String newFilePath = filePath.replace(oldTypeName + ".java", finalNewTypeName + ".java");
             IFile newFile = project.getFile(IPath.fromPath(Path.of(newFilePath)));
@@ -313,7 +316,8 @@ public class RefactoringService extends CodeEditingServiceBase
                 throw new RuntimeException("Error creating refactoring: " + status.getMessageMatchingSeverity(RefactoringStatus.FATAL));
             }
 
-            IProgressMonitor monitor = new NullProgressMonitor();
+            // Analysis stops once the MCP time limit elapses; applying the change is never interrupted.
+            IProgressMonitor monitor = ToolExecution.monitor();
             RefactoringStatus checkStatus = refactoring.checkInitialConditions(monitor);
             if (checkStatus.hasFatalError())
             {
@@ -327,9 +331,10 @@ public class RefactoringService extends CodeEditingServiceBase
             }
 
             Change change = refactoring.createChange(monitor);
-            change.perform(monitor);
+            ToolExecution.checkCancelled();
+            change.perform(new NullProgressMonitor());
 
-            project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
+            project.refreshLocal(IResource.DEPTH_INFINITE, new NullProgressMonitor());
 
             String packagePath = targetPackage.replace('.', '/');
             IPackageFragmentRoot sourceRoot = (IPackageFragmentRoot) compilationUnit.getParent().getParent();
@@ -430,7 +435,8 @@ public class RefactoringService extends CodeEditingServiceBase
                 throw new RuntimeException("Error creating refactoring: " + status.getMessageMatchingSeverity(RefactoringStatus.FATAL));
             }
 
-            IProgressMonitor monitor = new NullProgressMonitor();
+            // Analysis stops once the MCP time limit elapses; applying the change is never interrupted.
+            IProgressMonitor monitor = ToolExecution.monitor();
             RefactoringStatus checkStatus = refactoring.checkInitialConditions(monitor);
             if (checkStatus.hasFatalError())
             {
@@ -444,9 +450,10 @@ public class RefactoringService extends CodeEditingServiceBase
             }
 
             Change change = refactoring.createChange(monitor);
-            change.perform(monitor);
+            ToolExecution.checkCancelled();
+            change.perform(new NullProgressMonitor());
 
-            project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
+            project.refreshLocal(IResource.DEPTH_INFINITE, new NullProgressMonitor());
 
             StringBuilder result = new StringBuilder();
             result.append("Success: Package '").append(packageName).append("' renamed to '").append(newPackageName).append("'.\n");
@@ -560,7 +567,8 @@ public class RefactoringService extends CodeEditingServiceBase
             refactoring.setMethodName(methodName);
             refactoring.setVisibility(parseVisibilityModifier(finalVisibility));
 
-            IProgressMonitor monitor = new NullProgressMonitor();
+            // Analysis stops once the MCP time limit elapses; applying the change is never interrupted.
+            IProgressMonitor monitor = ToolExecution.monitor();
             RefactoringStatus checkStatus = refactoring.checkInitialConditions(monitor);
             if (checkStatus.hasFatalError())
             {
@@ -574,9 +582,10 @@ public class RefactoringService extends CodeEditingServiceBase
             }
 
             Change change = refactoring.createChange(monitor);
-            change.perform(monitor);
+            ToolExecution.checkCancelled();
+            change.perform(new NullProgressMonitor());
 
-            file.refreshLocal(IResource.DEPTH_ZERO, monitor);
+            file.refreshLocal(IResource.DEPTH_ZERO, new NullProgressMonitor());
 
             sync.asyncExec(() -> {
                 safeOpenEditor(file);

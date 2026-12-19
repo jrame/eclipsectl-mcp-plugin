@@ -8,7 +8,10 @@ import java.util.UUID;
 
 import org.eclipse.ltk.core.refactoring.Change;
 
-/** UI-thread-owned, bounded cache. Each token owns one frozen LTK change until consumed or evicted. */
+/**
+ * Bounded, thread-safe cache. Each token owns one frozen LTK change until consumed or evicted. Previews are
+ * created on MCP tool threads and applied on the UI thread, so every access is synchronized on the store.
+ */
 public final class RefactoringPreviewStore {
     public static final int PAGE_CHARS = 100_000;
     private static final int MAX_PREVIEWS = 20;
@@ -41,7 +44,7 @@ public final class RefactoringPreviewStore {
     public RefactoringPreviewStore() { this(Clock.systemUTC()); }
     public RefactoringPreviewStore(Clock clock) { this.clock = clock; }
 
-    public String add(Change change, String name, String report, List<RefactoringSourceSnapshot> sources,
+    public synchronized String add(Change change, String name, String report, List<RefactoringSourceSnapshot> sources,
             RefactoringChangeReport.Report edits) {
         expire();
         while (previews.size() >= MAX_PREVIEWS) remove(previews.firstEntry().getKey());
@@ -50,7 +53,7 @@ public final class RefactoringPreviewStore {
         return id;
     }
 
-    public String read(String id, int offset) {
+    public synchronized String read(String id, int offset) {
         Preview preview = find(id);
         if (offset < 0 || offset > preview.report.length())
             throw new IllegalArgumentException("Preview offset must be between 0 and " + preview.report.length() + ".");
@@ -64,7 +67,7 @@ public final class RefactoringPreviewStore {
                 + " (zero-based).\n" + preview.report.substring(offset, end) + footer;
     }
 
-    public Preview consume(String id) {
+    public synchronized Preview consume(String id) {
         Preview preview = find(id);
         if (preview.readThrough < preview.report.length())
             throw new IllegalStateException("Preview is incomplete. Read the remaining diff with refactorGetPreview, previewId="
@@ -90,7 +93,7 @@ public final class RefactoringPreviewStore {
         previews.remove(id).change.dispose();
     }
 
-    public void clear() {
+    public synchronized void clear() {
         for (Preview preview : previews.values()) preview.change.dispose();
         previews.clear();
     }

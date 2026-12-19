@@ -7,6 +7,11 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
 
 import org.eclipse.ltk.core.refactoring.NullChange;
 import org.junit.jupiter.api.Test;
@@ -66,5 +71,32 @@ public class RefactoringPreviewStoreTest {
         assertEquals(1, last.disposals);
         store.clear();
         assertEquals(1, last.disposals);
+    }
+
+    /** Previews are created on MCP tool threads and applied from others: the store must stay consistent. */
+    @Test void concurrentPreviewsAreAddedReadAndConsumedIndependently() throws Exception {
+        var store = new RefactoringPreviewStore();
+        int threads = 8;
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<Integer>> results = new ArrayList<>();
+            for (int t = 0; t < threads; t++) {
+                results.add(pool.submit(() -> {
+                    int consumed = 0;
+                    for (int i = 0; i < 200; i++) {
+                        var change = new TrackedChange();
+                        String id = add(store, change, "report " + i);
+                        assertTrue(store.read(id, 0).contains("report " + i));
+                        assertSame(change, store.consume(id).change());
+                        consumed++;
+                    }
+                    return consumed;
+                }));
+            }
+            for (Future<Integer> result : results) assertEquals(200, result.get(30, TimeUnit.SECONDS));
+        } finally {
+            pool.shutdownNow();
+        }
+        store.clear();
     }
 }

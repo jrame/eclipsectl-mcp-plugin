@@ -2,6 +2,7 @@ package eclipsectlmcp.mcp.services;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 
@@ -11,6 +12,7 @@ import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.jdt.core.*;
@@ -26,6 +28,7 @@ import org.eclipse.jdt.internal.corext.refactoring.structure.ChangeSignatureProc
 import org.eclipse.jdt.internal.corext.util.JdtFlags;
 import org.eclipse.ltk.core.refactoring.*;
 import org.eclipse.ltk.core.refactoring.participants.ProcessorBasedRefactoring;
+import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.tools.UISynchronizeCallable;
 import jakarta.inject.Inject;
 import jakarta.annotation.PreDestroy;
@@ -44,122 +47,149 @@ public class JavaRefactoringService extends CodeEditingServiceBase {
 
     @FunctionalInterface
     private interface Factory {
-        Refactoring create(ICompilationUnit unit, NullProgressMonitor monitor) throws Exception;
+        Refactoring create(ICompilationUnit unit, IProgressMonitor monitor) throws Exception;
     }
+
+    /** A computed, validated change that has not been performed yet. */
+    private record Prepared(IFile file, String name, Change change, String report,
+            List<RefactoringSourceSnapshot> sources, RefactoringChangeReport.Report description) {}
 
     private String execute(String project, String path, int offset, int length, boolean preview, Factory factory) {
         return execute(project, path, offset, length, preview, false, factory);
     }
 
+    /**
+     * Computes the change on the calling tool thread (reference searches, condition checks, diffs), so Eclipse stays
+     * responsive and the work stops once the MCP time limit elapses. Only the editor checks and the final application
+     * run on the UI thread; the application holds the workspace lock and re-validates every file first, exactly as
+     * {@link #applyPreview} does, so a file changed in between is refused without any write.
+     */
     private String execute(String project, String path, int offset, int length, boolean preview, boolean namedTarget, Factory factory) {
         if (path == null || path.isBlank() || offset < 0 || length < 0)
             throw new IllegalArgumentException("A Java file and a nonnegative UTF-16 selection are required.");
-        return ui.syncCall(() -> {
-            var workspace = ResourcesPlugin.getWorkspace();
-            String[] result = new String[1];
-            // Reference updates can affect other projects. Lock the workspace through validation and application.
-            workspace.run(monitor -> {
-                try {
-                    IFile file = namedTarget && !path.contains("/") && !path.contains("\\")
-                            ? VariableRenameTarget.file(project, path)
-                            : resolveFile(resolveProject(project, path), path);
-                    requireCleanEditors(file);
-                    file.refreshLocal(IResource.DEPTH_ZERO, monitor);
-                    var selectedSource = RefactoringSourceSnapshot.capture(file, this::requireCleanEditors);
-                    if (!(JavaCore.create(file) instanceof ICompilationUnit unit))
-                        throw new IllegalArgumentException("The selected file is not a Java compilation unit.");
-                    if ((long) offset + length > unit.getSource().length())
-                        throw new IllegalArgumentException("Selection exceeds the saved Java source.");
-                    var progress = new NullProgressMonitor();
-                    Refactoring refactoring = factory.create(unit, progress);
-                    RefactoringStatus conditions = refactoring.checkFinalConditions(progress);
-                    requireValid(conditions);
-                    Change change = refactoring.createChange(progress);
-                    boolean retained = false;
-                    try {
-                        requireCleanChanges(change);
-                        change.initializeValidationData(progress);
-                        requireValid(change.isValid(progress));
-                        var description = RefactoringChangeReport.describe(change, progress);
-                        String report = warnings(conditions) + description.text();
-                        var sources = new java.util.LinkedHashMap<IFile, RefactoringSourceSnapshot>();
-                        sources.put(file, selectedSource);
-                        for (var edit : description.edits()) {
-                            var source = RefactoringSourceSnapshot.capture(edit.file(), this::requireCleanEditors);
-                            if (!source.source().equals(edit.before()))
-                                throw new IllegalStateException("Source changed while preparing the refactoring: " + edit.file().getFullPath());
-                            sources.putIfAbsent(edit.file(), source);
-                        }
-                        for (var source : sources.values()) source.validate(this::requireCleanEditors);
-                        if (preview) {
-                            String id = previews.add(change, refactoring.getName(), report, new ArrayList<>(sources.values()), description);
-                            retained = true;
-                            result[0] = "Preview: " + refactoring.getName() + ". No files were changed.\n"
-                                    + "Apply this exact change with refactorApplyPreview(previewId). One use; expires in 15 minutes.\n"
-                                    + previews.read(id, 0);
-                            return;
-                        }
-                        perform(change, refactoring.getName(), progress);
-                        result[0] = "Success: " + refactoring.getName() + " applied to " + file.getFullPath()
-                                + ".\nDirect apply against current source (not bound to a preview).\n" + RefactoringChangeReport.bounded(report);
-                    } finally {
-                        if (!retained) change.dispose();
-                    }
-                } catch (CoreException e) {
-                    throw e;
-                } catch (Exception e) {
-                    throw new IllegalArgumentException(e.getMessage(), e);
+        Prepared prepared = prepare(project, path, offset, length, namedTarget, factory);
+        boolean retained = false;
+        try {
+            if (preview) {
+                String id = previews.add(prepared.change(), prepared.name(), prepared.report(), prepared.sources(),
+                        prepared.description());
+                retained = true;
+                return "Preview: " + prepared.name() + ". No files were changed.\n"
+                        + "Apply this exact change with refactorApplyPreview(previewId). One use; expires in 15 minutes.\n"
+                        + previews.read(id, 0);
+            }
+            applyLocked(prepared.change(), prepared.name(), prepared.sources(), prepared.description(), false);
+            return "Success: " + prepared.name() + " applied to " + prepared.file().getFullPath()
+                    + ".\nDirect apply against current source (not bound to a preview).\n"
+                    + RefactoringChangeReport.bounded(prepared.report());
+        } finally {
+            if (!retained) prepared.change().dispose();
+        }
+    }
+
+    private Prepared prepare(String project, String path, int offset, int length, boolean namedTarget, Factory factory) {
+        IProgressMonitor progress = ToolExecution.monitor();
+        Change change = null;
+        try {
+            IFile file = namedTarget && !path.contains("/") && !path.contains("\\")
+                    ? VariableRenameTarget.file(project, path)
+                    : resolveFile(resolveProject(project, path), path);
+            ui.syncCall(() -> { requireCleanEditors(file); return null; });
+            file.refreshLocal(IResource.DEPTH_ZERO, progress);
+            var selectedSource = ui.syncCall(() -> RefactoringSourceSnapshot.capture(file, this::requireCleanEditors));
+            if (!(JavaCore.create(file) instanceof ICompilationUnit unit))
+                throw new IllegalArgumentException("The selected file is not a Java compilation unit.");
+            if ((long) offset + length > unit.getSource().length())
+                throw new IllegalArgumentException("Selection exceeds the saved Java source.");
+            Refactoring refactoring = factory.create(unit, progress);
+            RefactoringStatus conditions = refactoring.checkFinalConditions(progress);
+            requireValid(conditions);
+            change = refactoring.createChange(progress);
+            Change created = change;
+            ui.syncCall(() -> { requireCleanChanges(created); return null; });
+            change.initializeValidationData(progress);
+            requireValid(change.isValid(progress));
+            var description = RefactoringChangeReport.describe(change, progress);
+            String report = warnings(conditions) + description.text();
+            List<RefactoringSourceSnapshot> sources = ui.syncCall(() -> {
+                var byFile = new LinkedHashMap<IFile, RefactoringSourceSnapshot>();
+                byFile.put(file, selectedSource);
+                for (var edit : description.edits()) {
+                    var source = RefactoringSourceSnapshot.capture(edit.file(), this::requireCleanEditors);
+                    if (!source.source().equals(edit.before()))
+                        throw RefactoringSourceSnapshot.stale(edit.file(), false);
+                    byFile.putIfAbsent(edit.file(), source);
                 }
-            }, workspace.getRoot(), 0, new NullProgressMonitor());
-            return result[0];
-        });
+                for (var source : byFile.values()) source.validate(this::requireCleanEditors, false);
+                return new ArrayList<>(byFile.values());
+            });
+            return new Prepared(file, refactoring.getName(), change, report, sources, description);
+        } catch (RuntimeException e) {
+            if (change != null) change.dispose();
+            throw e;
+        } catch (Exception e) {
+            if (change != null) change.dispose();
+            throw new IllegalArgumentException(e.getMessage(), e);
+        }
     }
 
     /** Apply the retained change itself; never repeat selection, reference search, or change creation. */
     public String applyPreview(String previewId) {
-        return ui.syncCall(() -> {
+        var preview = previews.consume(previewId);
+        try {
+            applyLocked(preview.change, preview.name, preview.sources, preview.edits, true);
+            return "Success: " + preview.name + " applied exactly as previewed.\nPreview ID: " + previewId
+                    + " (consumed).\n" + RefactoringChangeReport.bounded(preview.report);
+        } finally {
+            preview.change.dispose();
+        }
+    }
+
+    /**
+     * Performs {@code change} on the UI thread under the workspace lock, after checking that every file still has the
+     * contents, editors and buffers it had when the change was computed. Nothing is written when a check fails, and a
+     * cancelled tool invocation never starts the application; once started it is not interrupted.
+     *
+     * @param preview whether the change comes from a stored preview (affects the wording of refusals only)
+     */
+    private void applyLocked(Change change, String name, List<RefactoringSourceSnapshot> sources,
+            RefactoringChangeReport.Report edits, boolean preview) {
+        ui.syncCall(() -> {
             var workspace = ResourcesPlugin.getWorkspace();
-            String[] result = new String[1];
             workspace.run(monitor -> {
-                var preview = previews.consume(previewId);
                 try {
-                    for (var source : preview.sources) source.validate(this::requireCleanEditors);
+                    for (var source : sources) source.validate(this::requireCleanEditors, preview);
                     var progress = new NullProgressMonitor();
-                    requireCleanChanges(preview.change);
-                    requireValid(preview.change.isValid(progress));
-                    for (var edit : preview.edits.edits()) {
+                    requireCleanChanges(change);
+                    requireValid(change.isValid(progress));
+                    for (var edit : edits.edits()) {
                         if (!edit.before().equals(edit.change().getCurrentContent(progress))
                                 || !edit.after().equals(edit.change().getPreviewContent(progress)))
-                            throw new IllegalStateException("Preview is stale for " + edit.file().getFullPath()
-                                    + ". No files were changed; create a new preview.");
+                            throw RefactoringSourceSnapshot.stale(edit.file(), preview);
                     }
                     // Complete all preflight checks for all files before performing any child change.
-                    for (var source : preview.sources) source.validate(this::requireCleanEditors);
-                    perform(preview.change, preview.name, progress);
-                    result[0] = "Success: " + preview.name + " applied exactly as previewed.\nPreview ID: " + previewId
-                            + " (consumed).\n" + RefactoringChangeReport.bounded(preview.report);
+                    for (var source : sources) source.validate(this::requireCleanEditors, preview);
+                    perform(change, name, progress);
                 } catch (CoreException e) {
                     throw e;
                 } catch (Exception e) {
                     throw new IllegalArgumentException(e.getMessage(), e);
-                } finally {
-                    preview.change.dispose();
                 }
             }, workspace.getRoot(), 0, new NullProgressMonitor());
-            return result[0];
+            return null;
         });
     }
 
     public String getPreview(String previewId, Integer offset) {
-        return ui.syncCall(() -> previews.read(previewId, offset == null ? 0 : offset));
+        return previews.read(previewId, offset == null ? 0 : offset);
     }
 
     @PreDestroy
     public void disposePreviews() {
-        ui.syncCall(() -> { previews.clear(); return null; });
+        previews.clear();
     }
 
-    private static void perform(Change change, String name, NullProgressMonitor progress) throws CoreException {
+    private static void perform(Change change, String name, IProgressMonitor progress) throws CoreException {
         var operation = new PerformChangeOperation(change);
         operation.setUndoManager(RefactoringCore.getUndoManager(), name);
         operation.run(progress);
@@ -188,7 +218,7 @@ public class JavaRefactoringService extends CodeEditingServiceBase {
         return text.toString();
     }
 
-    private static <T extends Refactoring> T initialize(T refactoring, NullProgressMonitor monitor) throws CoreException {
+    private static <T extends Refactoring> T initialize(T refactoring, IProgressMonitor monitor) throws CoreException {
         requireValid(refactoring.checkInitialConditions(monitor));
         return refactoring;
     }
@@ -241,7 +271,7 @@ public class JavaRefactoringService extends CodeEditingServiceBase {
                         IJavaElement.LOCAL_VARIABLE, monitor));
     }
 
-    private static Refactoring renameElement(IJavaElement element, String name, int kind, NullProgressMonitor monitor)
+    private static Refactoring renameElement(IJavaElement element, String name, int kind, IProgressMonitor monitor)
             throws CoreException {
         String id = switch (kind) {
             case IJavaElement.METHOD -> IJavaRefactorings.RENAME_METHOD;

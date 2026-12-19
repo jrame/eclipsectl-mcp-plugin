@@ -254,6 +254,66 @@ public class JavaRefactoringServiceTest {
         assertEquals(originalCaller, caller.getSource());
     }
 
+    @Test void cancelledInvocationNeverWrites() throws Exception {
+        String original = unit.getSource();
+        String originalCaller = caller.getSource();
+        String id = previewId(service.rename(name(), FILE, at("count ="), "total", IJavaElement.FIELD, true));
+        var cancellation = new eclipsectlmcp.mcp.ToolExecution.Cancellation();
+        cancellation.cancel();
+        assertThrows(org.eclipse.core.runtime.OperationCanceledException.class, () -> eclipsectlmcp.mcp.ToolExecution.capture(
+                cancellation, () -> service.rename(name(), FILE, at("count ="), "total", IJavaElement.FIELD)));
+        assertThrows(org.eclipse.core.runtime.OperationCanceledException.class,
+                () -> eclipsectlmcp.mcp.ToolExecution.capture(cancellation, () -> service.applyPreview(id)));
+        assertEquals(original, unit.getSource());
+        assertEquals(originalCaller, caller.getSource());
+    }
+
+    /**
+     * The change is computed outside the UI thread and without the workspace lock, so a direct apply must re-validate
+     * every file under the lock: an edit saved between the computation and the application is refused, no write.
+     */
+    @Test void directApplyRefusesFilesChangedWhileTheChangeWasComputed() throws Exception {
+        var calls = new java.util.concurrent.atomic.AtomicInteger();
+        var hookAt = new java.util.concurrent.atomic.AtomicInteger(-1);
+        var hook = new java.util.concurrent.atomic.AtomicReference<Runnable>();
+        var ui = new UISynchronizeCallable();
+        ui.uiSync = new UISynchronize() {
+            @Override public void syncExec(Runnable runnable) {
+                if (calls.incrementAndGet() == hookAt.get()) hook.get().run();
+                org.eclipse.ui.PlatformUI.getWorkbench().getDisplay().syncExec(runnable);
+            }
+            @Override public void asyncExec(Runnable runnable) { org.eclipse.ui.PlatformUI.getWorkbench().getDisplay().asyncExec(runnable); }
+            @Override protected boolean isUIThread(Thread thread) { return thread == org.eclipse.ui.PlatformUI.getWorkbench().getDisplay().getThread(); }
+            @Override protected void showBusyWhile(Runnable runnable) { runnable.run(); }
+            @Override protected boolean dispatchEvents() { return false; }
+        };
+        var counted = new JavaRefactoringService(ui);
+        try {
+            // A preview performs exactly the preparation of a direct apply: count its UI-thread calls.
+            counted.rename(name(), FILE, at("count ="), "total", IJavaElement.FIELD, true);
+            int preparationCalls = calls.getAndSet(0);
+            String original = unit.getSource();
+            String changedCaller = caller.getSource() + "\n// saved while the change was computed\n";
+            hook.set(() -> {
+                try {
+                    caller.getBuffer().setContents(changedCaller);
+                    caller.save(monitor, true);
+                } catch (JavaModelException e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            hookAt.set(preparationCalls + 1);
+            var error = assertThrows(RuntimeException.class,
+                    () -> counted.rename(name(), FILE, at("count ="), "total", IJavaElement.FIELD));
+            assertTrue(error.getMessage().contains("No files were changed"), error.getMessage());
+            assertEquals(preparationCalls + 1, calls.get(), "the application must be the only UI call after preparation");
+            assertEquals(original, unit.getSource());
+            assertEquals(changedCaller, caller.getSource());
+        } finally {
+            counted.disposePreviews();
+        }
+    }
+
     @Test void invalidPreviewLeavesSourceUnchanged() throws Exception {
         String original = unit.getSource();
         assertThrows(RuntimeException.class,

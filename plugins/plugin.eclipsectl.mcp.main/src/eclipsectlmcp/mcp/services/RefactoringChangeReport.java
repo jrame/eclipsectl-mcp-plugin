@@ -7,7 +7,8 @@ import java.util.List;
 import java.util.TreeSet;
 
 import org.eclipse.core.resources.IFile;
-import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jgit.diff.DiffFormatter;
 import org.eclipse.jgit.diff.HistogramDiff;
@@ -31,7 +32,7 @@ public final class RefactoringChangeReport {
         return report.substring(0, end) + "\n[Report truncated. Use preview=true and refactorGetPreview to inspect complete reports before applying.]\n";
     }
 
-    static Report describe(Change change, NullProgressMonitor monitor) throws Exception {
+    static Report describe(Change change, IProgressMonitor monitor) throws Exception {
         List<String> files = new ArrayList<>();
         List<FileEdit> edits = new ArrayList<>();
         var projects = new TreeSet<String>();
@@ -46,9 +47,10 @@ public final class RefactoringChangeReport {
         return new Report(result.toString(), List.copyOf(edits));
     }
 
-    private static void collect(Change change, NullProgressMonitor monitor, List<String> files,
+    private static void collect(Change change, IProgressMonitor monitor, List<String> files,
             TreeSet<String> projects, StringBuilder diffs, List<FileEdit> edits) throws Exception {
         if (!change.isEnabled()) return;
+        if (monitor.isCanceled()) throw new OperationCanceledException();
         if (change instanceof CompositeChange composite) {
             for (Change child : composite.getChildren()) collect(child, monitor, files, projects, diffs, edits);
         } else if (change instanceof TextChange text) {
