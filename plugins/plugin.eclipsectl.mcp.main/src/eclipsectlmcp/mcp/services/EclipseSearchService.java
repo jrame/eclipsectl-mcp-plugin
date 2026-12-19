@@ -3,10 +3,12 @@ package eclipsectlmcp.mcp.services;
 import eclipsectlmcp.mcp.ToolExecution;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
@@ -14,7 +16,8 @@ import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IPath;
-import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
@@ -42,6 +45,11 @@ import org.eclipse.jface.text.IDocument;
 public class EclipseSearchService {
 	private static ILog logger = Platform.getLog(EclipseSearchService.class);
 
+	/** Most types listed by {@link #openType} and in subtype lists; a short name can match most of the JDK. */
+	public static final int MAX_TYPES = 500;
+	/** Most references collected by {@link #findReferences}; the search stops once the limit is reached. */
+	public static final int MAX_REFERENCES = 1000;
+
 	public static String openType(String typeName) {
 	    try {
 	        if (typeName == null || typeName.isBlank()) {
@@ -51,14 +59,15 @@ public class EclipseSearchService {
 	        String text = typeName.strip();
 	        boolean wildcard = text.contains("*") || text.contains("?");
 	        // Like the Open Type dialog: a plain text matches anywhere in the name, and as a camel case abbreviation.
-	        searchTypeNames(wildcard ? text : "*" + text + "*", SearchPattern.R_PATTERN_MATCH | SearchPattern.R_CASE_SENSITIVE, results);
-	        if (!wildcard) {
-	            searchTypeNames(text, SearchPattern.R_CAMELCASE_MATCH, results);
+	        boolean truncated = searchTypeNames(wildcard ? text : "*" + text + "*", SearchPattern.R_PATTERN_MATCH | SearchPattern.R_CASE_SENSITIVE, results);
+	        if (!wildcard && !truncated) {
+	            truncated = searchTypeNames(text, SearchPattern.R_CAMELCASE_MATCH, results);
 	        }
 	        if (results.isEmpty()) {
 	        	return "No types found for: " + typeName;
-	        }	        
-	        return String.join("\n", results);	    
+	        }
+	        String listing = String.join("\n", results);
+	        return truncated ? listing + "\n\n[Showing the first " + MAX_TYPES + " types. Refine the name to see the others.]" : listing;
 	    }
 	    catch (Exception e) {
             logger.error(e.getMessage(), e);
@@ -66,35 +75,52 @@ public class EclipseSearchService {
 	    }
 	}
 
-	private static void searchTypeNames(String pattern, int matchRule, Set<String> results) throws JavaModelException {
-	    new SearchEngine().searchAllTypeNames(
-	        null, // every package
-	        SearchPattern.R_EXACT_MATCH,
-	        pattern.toCharArray(),
-	        matchRule,
-	        IJavaSearchConstants.TYPE,
-	        SearchEngine.createWorkspaceScope(),
-	        new TypeNameMatchRequestor() {
-	            @Override
-	            public void acceptTypeNameMatch(TypeNameMatch match) {
-	                String filePath;
-	                try {
-	                    IResource resource = match.getType().getResource();
-	                    if (resource != null) {
-	                        filePath = resource.getFullPath().toString();
-	                    } else {
-	                        IPackageFragmentRoot root = (IPackageFragmentRoot) match.getType()
-	                                .getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
-	                        filePath = root.getPath().toString();
+	/** Adds matching types to {@code results}; returns {@code true} when the search stopped at {@link #MAX_TYPES}. */
+	private static boolean searchTypeNames(String pattern, int matchRule, Set<String> results) throws JavaModelException {
+	    IProgressMonitor monitor = ToolExecution.monitor();
+	    boolean[] full = { false };
+	    try {
+	        new SearchEngine().searchAllTypeNames(
+	            null, // every package
+	            SearchPattern.R_EXACT_MATCH,
+	            pattern.toCharArray(),
+	            matchRule,
+	            IJavaSearchConstants.TYPE,
+	            SearchEngine.createWorkspaceScope(),
+	            new TypeNameMatchRequestor() {
+	                @Override
+	                public void acceptTypeNameMatch(TypeNameMatch match) {
+	                    String filePath;
+	                    try {
+	                        IResource resource = match.getType().getResource();
+	                        if (resource != null) {
+	                            filePath = resource.getFullPath().toString();
+	                        } else {
+	                            IPackageFragmentRoot root = (IPackageFragmentRoot) match.getType()
+	                                    .getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT);
+	                            filePath = root.getPath().toString();
+	                        }
+	                    } catch (Exception e) {
+	                        filePath = "N/A";
 	                    }
-	                } catch (Exception e) {
-	                    filePath = "N/A";
+	                    String line = match.getSimpleTypeName() + " - " + match.getFullyQualifiedName() + " - " + filePath;
+	                    if (results.size() >= MAX_TYPES && !results.contains(line)) {
+	                        full[0] = true;
+	                        monitor.setCanceled(true);
+	                        return;
+	                    }
+	                    results.add(line);
 	                }
-	                results.add(match.getSimpleTypeName() + " - " + match.getFullyQualifiedName() + " - " + filePath);
-	            }
-	        },
-	        IJavaSearchConstants.WAIT_UNTIL_READY_TO_SEARCH,
-	        new NullProgressMonitor());
+	            },
+	            IJavaSearchConstants.WAIT_UNTIL_READY_TO_SEARCH,
+	            monitor);
+	    } catch (OperationCanceledException e) {
+	        if (!full[0]) throw e;
+	    }
+	    if (!full[0]) {
+	        ToolExecution.checkCancelled();
+	    }
+	    return full[0];
 	}
 
 	/**
@@ -188,7 +214,7 @@ public class EclipseSearchService {
 				}
 				if (currentDepth < maxDepth) {
 					// R�cursion pour les niveaux suivants
-					MethodWrapper[] callers = wrapper.getCalls(new NullProgressMonitor());
+					MethodWrapper[] callers = wrapper.getCalls(ToolExecution.monitor());
 					collectCallers(callers, currentDepth + 1, maxDepth, results);
 				}
 			}
@@ -206,7 +232,7 @@ public class EclipseSearchService {
 				}
             	if (currentDepth < maxDepth) {
 	                // R�cursion pour les niveaux suivants
-	                MethodWrapper[] callees = wrapper.getCalls(new NullProgressMonitor());
+	                MethodWrapper[] callees = wrapper.getCalls(ToolExecution.monitor());
 	                collectCallees(callees, currentDepth + 1, maxDepth, results);
             	}
             }
@@ -222,9 +248,9 @@ public class EclipseSearchService {
             String returnType;
             try {
             	returnType = Signature.toString(method.getReturnType());
-    		} catch (JavaModelException e) {
-    			returnType = "";
-    		}
+	    	} catch (JavaModelException e) {
+	    		returnType = "";
+	    	}
             
             int startLine = -1;
             int endLine = -1;
@@ -233,8 +259,8 @@ public class EclipseSearchService {
             ICompilationUnit compilationUnit = method.getCompilationUnit();
             if (compilationUnit != null) {
                 try {
-    	            ISourceRange sourceRange = method.getSourceRange();
-    	            IDocument document = new Document(compilationUnit.getSource());
+	                ISourceRange sourceRange = method.getSourceRange();
+	                IDocument document = new Document(compilationUnit.getSource());
                     startLine = document.getLineOfOffset(sourceRange.getOffset()) + 1;
                     endLine = document.getLineOfOffset(sourceRange.getOffset() + sourceRange.getLength()) + 1;
                     
@@ -333,7 +359,7 @@ public class EclipseSearchService {
                     return ToolExecution.error("Error: Type not found: " + elementName
                             + " (includeSubtypes requires the fully qualified name of a workspace or library type)");
                 }
-                for (IType subtype : type.newTypeHierarchy(new NullProgressMonitor()).getAllSubtypes(type)) {
+                for (IType subtype : type.newTypeHierarchy(ToolExecution.monitor()).getAllSubtypes(type)) {
                     pattern = SearchPattern.createOrPattern(pattern,
                             SearchPattern.createPattern(subtype, IJavaSearchConstants.REFERENCES));
                 }
@@ -341,11 +367,20 @@ public class EclipseSearchService {
 
             // Collect results
             List<ReferenceMatch> matches = new ArrayList<>();
+            // One document per file: building it per match made large files quadratic.
+            Map<IFile, IDocument> documents = new HashMap<>();
+            IProgressMonitor monitor = ToolExecution.monitor();
+            boolean[] truncated = { false };
             org.eclipse.jdt.core.search.SearchRequestor requestor = new org.eclipse.jdt.core.search.SearchRequestor() {
                 @Override
                 public void acceptSearchMatch(org.eclipse.jdt.core.search.SearchMatch match) {
+                    if (matches.size() >= MAX_REFERENCES) {
+                        truncated[0] = true;
+                        monitor.setCanceled(true);
+                        return;
+                    }
                     try {
-                        ReferenceMatch ref = createReferenceMatch(match);
+                        ReferenceMatch ref = createReferenceMatch(match, documents);
                         if (ref != null) {
                             matches.add(ref);
                         }
@@ -355,11 +390,18 @@ public class EclipseSearchService {
                 }
             };
 
-            new SearchEngine().search(pattern,
-                    new org.eclipse.jdt.core.search.SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
-                    searchScope, requestor, new NullProgressMonitor());
+            try {
+                new SearchEngine().search(pattern,
+                        new org.eclipse.jdt.core.search.SearchParticipant[] { SearchEngine.getDefaultSearchParticipant() },
+                        searchScope, requestor, monitor);
+            } catch (OperationCanceledException e) {
+                if (!truncated[0]) throw e;
+            }
+            if (!truncated[0]) {
+                ToolExecution.checkCancelled();
+            }
 
-            return formatReferencesOutput(elementType, elementName, scopeLabel, matches);
+            return formatReferencesOutput(elementType, elementName, scopeLabel, matches, truncated[0]);
 
         } catch (Exception e) {
             logger.error("Error finding references", e);
@@ -396,7 +438,8 @@ public class EclipseSearchService {
     /**
      * Creates a reference match object from a search match.
      */
-    private static ReferenceMatch createReferenceMatch(org.eclipse.jdt.core.search.SearchMatch match) {
+    private static ReferenceMatch createReferenceMatch(org.eclipse.jdt.core.search.SearchMatch match,
+            Map<IFile, IDocument> documents) {
         try {
             ReferenceMatch ref = new ReferenceMatch();
             ref.resource = match.getResource().getFullPath().toString();
@@ -406,9 +449,9 @@ public class EclipseSearchService {
             // Get line number and context
             if (match.getResource() instanceof IFile file) {
                 try {
-                    ICompilationUnit cu = JavaCore.createCompilationUnitFrom(file);
-                    if (cu != null && cu.exists()) {
-                        IDocument doc = new Document(cu.getSource());
+                    IDocument doc = documents.containsKey(file) ? documents.get(file) : readDocument(file);
+                    documents.put(file, doc);
+                    if (doc != null) {
                         ref.lineNumber = doc.getLineOfOffset(match.getOffset()) + 1;
 
                         // Extract line context
@@ -427,16 +470,28 @@ public class EclipseSearchService {
         }
     }
 
+    /** The saved source of a Java file as a document, or {@code null} when it is not a compilation unit. */
+    private static IDocument readDocument(IFile file) throws JavaModelException {
+        ICompilationUnit cu = JavaCore.createCompilationUnitFrom(file);
+        return cu != null && cu.exists() ? new Document(cu.getSource()) : null;
+    }
+
     /**
      * Formats references output as a readable string.
      */
-    private static String formatReferencesOutput(String elementType, String elementName, String scopeLabel, List<ReferenceMatch> matches) {
+    private static String formatReferencesOutput(String elementType, String elementName, String scopeLabel,
+            List<ReferenceMatch> matches, boolean truncated) {
         if (matches.isEmpty()) {
             return "No references found for " + elementType + ": " + elementName + " (scope: " + scopeLabel + ")";
         }
 
         StringBuilder result = new StringBuilder();
-        result.append("References Found: ").append(matches.size()).append("\n\n");
+        result.append("References Found: ").append(matches.size());
+        if (truncated) {
+            result.append(" (search stopped at the limit of ").append(MAX_REFERENCES)
+                  .append(" references; narrow the scope or the element to see the others)");
+        }
+        result.append("\n\n");
         result.append("Element: ").append(elementName).append("\n");
         result.append("Type: ").append(elementType).append("\n");
         result.append("Scope: ").append(scopeLabel).append("\n\n");
@@ -481,7 +536,7 @@ public class EclipseSearchService {
                 return ToolExecution.error("Error: Type not found: " + fullyQualifiedClassName);
             }
 
-            ITypeHierarchy hierarchy = type.newTypeHierarchy(new NullProgressMonitor());
+            ITypeHierarchy hierarchy = type.newTypeHierarchy(ToolExecution.monitor());
             List<String> results = new ArrayList<>();
 
             results.add("Type Hierarchy for: " + fullyQualifiedClassName);
@@ -517,15 +572,23 @@ public class EclipseSearchService {
             if (subtypes.length == 0) {
                 results.add("  (none)");
             } else {
-                for (IType sub : subtypes) {
-                    results.add("  " + sub.getFullyQualifiedName() + formatTypePath(sub));
+                for (int i = 0; i < Math.min(subtypes.length, MAX_TYPES); i++) {
+                    results.add("  " + subtypes[i].getFullyQualifiedName() + formatTypePath(subtypes[i]));
                 }
+                addOmitted(results, subtypes.length);
             }
 
             return String.join("\n", results);
         } catch (Exception e) {
             logger.error("Error getting type hierarchy", e);
             return ToolExecution.error("Error getting type hierarchy: " + e.getMessage());
+        }
+    }
+
+    /** Notes the subtypes left out of a list capped at {@link #MAX_TYPES}. */
+    private static void addOmitted(List<String> results, int total) {
+        if (total > MAX_TYPES) {
+            results.add("  ... and " + (total - MAX_TYPES) + " more (" + total + " subtypes in total)");
         }
     }
 
@@ -556,7 +619,7 @@ public class EclipseSearchService {
             }
 
             // Find all implementing types using type hierarchy
-            ITypeHierarchy hierarchy = type.newTypeHierarchy(new NullProgressMonitor());
+            ITypeHierarchy hierarchy = type.newTypeHierarchy(ToolExecution.monitor());
             IType[] subtypes = hierarchy.getAllSubtypes(type);
 
             if (subtypes.length == 0) {
@@ -573,17 +636,26 @@ public class EclipseSearchService {
             }
             results.add("");
 
+            int listed = 0;
             for (IType subtype : subtypes) {
+                if (listed >= MAX_TYPES) {
+                    results.add("  ... (search stopped at " + MAX_TYPES + " implementations; " + subtypes.length
+                            + " subtypes in total)");
+                    break;
+                }
+                ToolExecution.checkCancelled();
                 if (filterByMethod) {
                     // Find matching methods in this subtype
                     for (IMethod method : subtype.getMethods()) {
                         if (method.getElementName().equals(methodName)) {
                             String info = formatMethodInfo(method, 0);
                             results.add("  " + info);
+                            listed++;
                         }
                     }
                 } else {
                     results.add("  " + subtype.getFullyQualifiedName() + formatTypePath(subtype));
+                    listed++;
                 }
             }
 

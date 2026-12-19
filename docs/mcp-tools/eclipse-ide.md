@@ -52,7 +52,7 @@ Input schema type: object.
 
 ## fileSearch
 
-Searches for a plain substring in workspace files using Eclipse's text search engine.
+Searches for a plain substring in workspace files using Eclipse's text search engine. The search stops after 1000 matching lines.
 
 Hints: read-only, idempotent.
 
@@ -65,7 +65,7 @@ Input schema type: object.
 
 ## fileSearchRegExp
 
-Searches workspace files using a Java regular expression via Eclipse's text search engine.
+Searches workspace files using a Java regular expression via Eclipse's text search engine. The search stops after 1000 matching lines.
 
 Hints: read-only, idempotent.
 

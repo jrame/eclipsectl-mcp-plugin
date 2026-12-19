@@ -265,7 +265,7 @@ public class EclipseIntegrationsMcpServer
 
     // Search Service Tools
 
-    @Tool(name = "fileSearch", description = "Searches for a plain substring in workspace files using Eclipse's text search engine.", type = "object", readOnly = true)
+    @Tool(name = "fileSearch", description = "Searches for a plain substring in workspace files using Eclipse's text search engine. The search stops after 1000 matching lines.", type = "object", readOnly = true)
     public String fileSearch(
             @ToolParam(name = "containingText", description = "Text that must be contained in a line (plain substring, not regex)", required = true) String containingText,
             @ToolParam(name = "fileNamePatterns", description = "Optional file name patterns. Accepts either an array (e.g. [\"*.java\", \"*.xml\"]) or a string (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false, type = "string|array") Object fileNamePatterns)
@@ -274,7 +274,7 @@ public class EclipseIntegrationsMcpServer
         return SearchService.formatSearchResults(searchService.fileSearch(containingText, patterns), containingText);
     }
 
-    @Tool(name = "fileSearchRegExp", description = "Searches workspace files using a Java regular expression via Eclipse's text search engine.", type = "object", readOnly = true)
+    @Tool(name = "fileSearchRegExp", description = "Searches workspace files using a Java regular expression via Eclipse's text search engine. The search stops after 1000 matching lines.", type = "object", readOnly = true)
     public String fileSearchRegExp(
             @ToolParam(name = "pattern", description = "Java regular expression", required = true) String pattern,
             @ToolParam(name = "fileNamePatterns", description = "Optional file name patterns. Accepts either an array (e.g. [\"*.java\", \"*.xml\"]) or a string (e.g. \"*.java,*.xml\"). If omitted, all files are searched.", required = false, type = "string|array") Object fileNamePatterns)

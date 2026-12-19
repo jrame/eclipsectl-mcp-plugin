@@ -33,7 +33,7 @@ public class EclipseMcpServer
     private EditorService editorService;
 
 	@Tool(name="open_type", description="Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text "
-			+ "or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line.", type="object", readOnly=true)
+			+ "or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.", type="object", readOnly=true)
 	public String openType(@ToolParam(name="name", description="Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with * and ?", required=true) String typeName)
 	{
 	    return EclipseSearchService.openType(typeName);
@@ -49,7 +49,7 @@ public class EclipseMcpServer
         return EclipseSearchService.callHierarchy( fullyQualifiedClassName, methodName, methodSignature);
     }
 
-	@Tool(name="findReferences", description="Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context.", type="object", readOnly=true)
+	@Tool(name="findReferences", description="Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context; the search stops after 1000 references.", type="object", readOnly=true)
     public String findReferences(
             @ToolParam(name="elementType", description="The type of element to search for: 'type' (also 'class', 'interface', 'enum'), 'method', 'field', 'package' or 'constructor'", required=true) String elementType,
             @ToolParam(name="elementName", description="The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or qualified name (e.g., 'com.example.User.getName')", required=true) String elementName,
@@ -107,14 +107,14 @@ public class EclipseMcpServer
         return quickFixService.applyQuickFix(projectName, filePath, lineNumber, fixIndex);
     }
 
-	@Tool(name="getTypeHierarchy", description="Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface", type="object", readOnly=true)
+	@Tool(name="getTypeHierarchy", description="Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface. At most 500 subtypes are listed.", type="object", readOnly=true)
     public String getTypeHierarchy(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the class or interface (e.g., 'com.example.MyClass')", required=true) String fullyQualifiedClassName)
     {
         return EclipseSearchService.getTypeHierarchy(fullyQualifiedClassName);
     }
 
-	@Tool(name="getImplementations", description="Find all implementations of an interface or abstract class/method", type="object", readOnly=true)
+	@Tool(name="getImplementations", description="Find all implementations of an interface or abstract class/method. At most 500 are listed.", type="object", readOnly=true)
     public String getImplementations(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the interface or abstract class", required=true) String fullyQualifiedClassName,
             @ToolParam(name="methodName", description="Optional method name to find concrete implementations of a specific method", required=false) String methodName)

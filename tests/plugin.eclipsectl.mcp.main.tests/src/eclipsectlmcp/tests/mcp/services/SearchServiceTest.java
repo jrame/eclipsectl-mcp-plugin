@@ -55,6 +55,30 @@ public class SearchServiceTest
         assertTrue(results.stream().filter(r -> r.lineNumber() > 2).allMatch(r -> r.lineContent().equals("target")));
     }
 
+    @Test
+    public void searchStopsAtTheResultLimitAndSaysSo() throws Exception
+    {
+        int lines = SearchService.MAX_RESULTS + 200;
+        createFile("src/many-matches.txt", "needle\n".repeat(lines));
+        List<SearchResult> results = service.fileSearch("needle", "many-matches.txt");
+        assertTrue(results.size() > SearchService.MAX_RESULTS, "the search must report that it was cut short");
+        assertTrue(results.size() < lines, "the search must stop at the limit, found " + results.size());
+
+        String formatted = SearchService.formatSearchResults(results, "needle");
+        assertTrue(formatted.startsWith("Found more than " + SearchService.MAX_RESULTS + " results for \"needle\""), formatted.lines().findFirst().orElse(""));
+        assertEquals(SearchService.MAX_RESULTS, formatted.lines().filter(line -> line.contains("many-matches.txt")).count());
+    }
+
+    @Test
+    public void cancelledSearchStops() throws Exception
+    {
+        createFile("src/cancelled.txt", "needle\n");
+        var cancellation = new eclipsectlmcp.mcp.ToolExecution.Cancellation();
+        cancellation.cancel();
+        org.junit.jupiter.api.Assertions.assertThrows(org.eclipse.core.runtime.OperationCanceledException.class,
+                () -> eclipsectlmcp.mcp.ToolExecution.capture(cancellation, () -> service.fileSearch("needle", "cancelled.txt")));
+    }
+
     private static final String TEST_PROJECT_NAME = "SearchTestProject";
     private IProject project;
     private IJavaProject javaProject;

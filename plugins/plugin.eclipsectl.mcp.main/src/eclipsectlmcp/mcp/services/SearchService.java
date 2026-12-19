@@ -13,13 +13,14 @@ import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.NullProgressMonitor;
+import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.e4.core.di.annotations.Creatable;
 import org.eclipse.search.core.text.TextSearchEngine;
 import org.eclipse.search.core.text.TextSearchMatchAccess;
 import org.eclipse.search.core.text.TextSearchRequestor;
 import org.eclipse.search.core.text.TextSearchScope;
 
+import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.tools.ResourceUtilities;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -31,6 +32,12 @@ import jakarta.inject.Singleton;
 @Singleton
 public class SearchService
 {
+    /**
+     * Most results reported by a file search. The search stops once it has found one more, so a result list longer
+     * than this limit means that the search was cut short (the extra result is not reported).
+     */
+    public static final int MAX_RESULTS = 1000;
+
     @Inject
     private ILog logger;
 
@@ -90,7 +97,8 @@ public class SearchService
 
     /**
      * Formats search results for human-readable CLI output.
-     * Returns empty message if no results, or formatted list with summary.
+     * Returns empty message if no results, or formatted list with summary. A list longer than
+     * {@link #MAX_RESULTS} is reported as a search stopped at the limit, and only the first results are listed.
      */
     public static String formatSearchResults(List<SearchResult> results, String searchPattern)
     {
@@ -100,14 +108,24 @@ public class SearchService
         }
 
         StringBuilder sb = new StringBuilder();
-        sb.append("Found ").append(results.size()).append(" result");
-        if (results.size() != 1)
+        boolean truncated = results.size() > MAX_RESULTS;
+        if (truncated)
         {
-            sb.append("s");
+            sb.append("Found more than ").append(MAX_RESULTS).append(" results for \"").append(searchPattern)
+              .append("\" (search stopped; showing the first ").append(MAX_RESULTS)
+              .append(". Narrow the text or the file name patterns to see the others):\n\n");
         }
-        sb.append(" for \"").append(searchPattern).append("\":\n\n");
+        else
+        {
+            sb.append("Found ").append(results.size()).append(" result");
+            if (results.size() != 1)
+            {
+                sb.append("s");
+            }
+            sb.append(" for \"").append(searchPattern).append("\":\n\n");
+        }
 
-        for (SearchResult result : results)
+        for (SearchResult result : truncated ? results.subList(0, MAX_RESULTS) : results)
         {
             sb.append(result.toString()).append("\n");
         }
@@ -211,6 +229,8 @@ public class SearchService
 
         List<SearchResult> results = new ArrayList<>();
         SearchTextSnapshot.Cache<IFile> snapshots = new SearchTextSnapshot.Cache<>();
+        // Stops at the MCP time limit, and once more than MAX_RESULTS were found (this bounds the cached texts too).
+        IProgressMonitor monitor = ToolExecution.monitor();
 
         TextSearchRequestor requestor = new TextSearchRequestor()
         {
@@ -231,18 +251,44 @@ public class SearchService
                 SearchTextSnapshot.LineInfo lineInfo = snapshot.lineAt(matchAccess.getMatchOffset());
                 synchronized (results)
                 {
+                    if (results.size() > MAX_RESULTS)
+                    {
+                        return false;
+                    }
                     results.add(new SearchResult(file, lineInfo.lineNumber(), lineInfo.lineContent()));
+                    if (results.size() > MAX_RESULTS)
+                    {
+                        monitor.setCanceled(true);
+                        return false;
+                    }
                 }
                 return true;
             }
         };
 
-        IProgressMonitor monitor = new NullProgressMonitor();
-
         try
         {
             engine.search(scope, requestor, pattern, monitor);
+            synchronized (results)
+            {
+                // An engine that returns instead of throwing on cancellation leaves partial results.
+                if (results.size() <= MAX_RESULTS)
+                {
+                    ToolExecution.checkCancelled();
+                }
+            }
             return results;
+        }
+        catch (OperationCanceledException e)
+        {
+            synchronized (results)
+            {
+                if (results.size() > MAX_RESULTS)
+                {
+                    return results;
+                }
+            }
+            throw e;
         }
         catch (Exception e)
         {

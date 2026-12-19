@@ -37,7 +37,7 @@ Input schema type: object.
 
 ## findReferences
 
-Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context.
+Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context; the search stops after 1000 references.
 
 Hints: read-only, idempotent.
 
@@ -53,7 +53,7 @@ Input schema type: object.
 
 ## getImplementations
 
-Find all implementations of an interface or abstract class/method
+Find all implementations of an interface or abstract class/method. At most 500 are listed.
 
 Hints: read-only, idempotent.
 
@@ -94,7 +94,7 @@ Input schema type: object.
 
 ## getTypeHierarchy
 
-Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface
+Get the type hierarchy (superclasses, subclasses, interfaces) of a Java class or interface. At most 500 subtypes are listed.
 
 Hints: read-only, idempotent.
 
@@ -120,7 +120,7 @@ Input schema type: object.
 
 ## open_type
 
-Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line.
+Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.
 
 Hints: read-only, idempotent.
 

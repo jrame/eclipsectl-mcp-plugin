@@ -243,6 +243,40 @@ public class EclipseSearchServiceTest {
 		createFile("src/com/example/WarningClass.java", warningSource);
 	}
 
+	@Test
+	public void findReferencesStopsAtTheLimitAndSaysSo() throws Exception {
+		int calls = EclipseSearchService.MAX_REFERENCES + 100;
+		StringBuilder source = new StringBuilder("package com.example;\n\npublic class ManyCalls {\n    void run(Callee callee) {\n");
+		for (int i = 0; i < calls; i++) {
+			source.append("        callee.calleeMethod();\n");
+		}
+		source.append("    }\n}\n");
+		createFile("src/com/example/ManyCalls.java", source.toString());
+
+		String result = EclipseSearchService.findReferences("method", "com.example.Callee.calleeMethod", TEST_PROJECT_NAME, null, false);
+		assertTrue(result.startsWith("References Found: " + EclipseSearchService.MAX_REFERENCES + " (search stopped"),
+				result.substring(0, Math.min(300, result.length())));
+		long listed = result.lines().filter(line -> line.startsWith("  Line ")).count();
+		assertTrue(listed == EclipseSearchService.MAX_REFERENCES, "listed " + listed);
+		assertTrue(result.contains("Line 5: callee.calleeMethod();"), "line numbers and context must be kept");
+	}
+
+	@Test
+	public void cancelledReferenceSearchIsReportedAsAnError() throws Exception {
+		var cancellation = new eclipsectlmcp.mcp.ToolExecution.Cancellation();
+		cancellation.cancel();
+		var result = eclipsectlmcp.mcp.ToolExecution.capture(cancellation,
+				() -> EclipseSearchService.findReferences("method", "com.example.Callee.calleeMethod", TEST_PROJECT_NAME, null, false));
+		assertTrue(result.isError(), String.valueOf(result.value()));
+	}
+
+	@Test
+	public void openTypeListsAtMostTheTypeLimit() throws Exception {
+		String result = EclipseSearchService.openType("a");
+		assertTrue(result.contains("[Showing the first " + EclipseSearchService.MAX_TYPES + " types"), result.substring(0, Math.min(300, result.length())));
+		assertTrue(result.lines().filter(line -> line.contains(" - ")).count() <= EclipseSearchService.MAX_TYPES);
+	}
+
 	private IFile createFile(String path, String content) throws CoreException {
 		IFile file = project.getFile(new Path(path));
 		ByteArrayInputStream source = new ByteArrayInputStream(content.getBytes());
