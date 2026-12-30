@@ -293,7 +293,7 @@ public class GenerateToolCatalog {
         output.put(Path.of("docs/mcp-tool-contract.json"), contract.append("\n]\n").toString());
         output.put(Path.of("docs/mcp-tools.md"), index.toString());
         String readme = normalized(Files.readString(root.resolve("README.md")));
-        readme = replaceBlock(readme, "MCP COUNT", "EclipseCtl MCP exposes **" + total + " MCP tools** across " + servers.size() + " main servers, allowing AI assistants to:");
+        readme = replaceBlock(readme, "MCP COUNT", "EclipseCtl MCP exposes **" + total + " MCP tools** across " + servers.size() + " servers.");
         readme = replaceBlock(readme, "MCP SERVERS", summary.toString().stripTrailing());
         output.put(Path.of("README.md"), readme);
         var stale = new ArrayList<String>();
