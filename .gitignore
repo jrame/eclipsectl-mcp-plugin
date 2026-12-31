@@ -16,7 +16,6 @@ bin/
 **/target/
 /tmp-*/
 /.github/*
-!/.github/dependabot.yml
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/build.yml

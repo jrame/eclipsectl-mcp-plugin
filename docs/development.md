@@ -67,14 +67,15 @@ ECD's Eclipse Help dependency. ECD is loaded only into the isolated PDE runtime;
 otherwise the native ECD test is skipped.
 
 GitHub Actions runs the same bootstrap and `clean verify` for pull requests
-and main pushes. Publishing waits for success and uploads the generated p2
+and main pushes. Pushes also run the tests on Windows, macOS and the newest
+Eclipse. Publishing waits for success and uploads the generated p2
 repository and static homepage. Pull requests have read-only repository
 permission and cannot publish Pages.
 
 ## Updating the embedded libraries
 
-Dependabot proposes updates of `build/dependencies/pom.xml` every month. CI fails on such a
-pull request until the bundle lists are regenerated on its branch:
+Change the versions in `build/dependencies/pom.xml`, then regenerate the bundle lists. CI fails
+when they do not match:
 
 ```bash
 java scripts/SyncDependencyClasspath.java
