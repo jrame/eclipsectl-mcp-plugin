@@ -29,7 +29,7 @@
     <jackson.version>2.21.9</jackson.version>
     <!-- jackson-annotations has no patch releases since 2.20. -->
     <jackson.annotations.version>2.21</jackson.annotations.version>
-    <tomcat.version>10.1.63</tomcat.version>
+    <tomcat.version>11.0.30</tomcat.version>
     <tika.version>2.9.1</tika.version>
     <flexmark.version>0.64.8</flexmark.version>
   </properties>
