@@ -57,12 +57,12 @@ jobs:
         run: bash ./mvnw -B -f build/dependencies/pom.xml validate
       - name: Compile, run PDE tests, and assemble p2 repository
         run: xvfb-run -a bash ./mvnw -B clean verify
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: eclipsectl-update-site
           path: repository/target/repository/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-reports
@@ -99,7 +99,7 @@ jobs:
           # The p2 index of recent releases exceeds the default XML limits of Java 25.
           MAVEN_OPTS: -Djdk.xml.maxGeneralEntitySizeLimit=0 -Djdk.xml.totalEntitySizeLimit=0
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} bash ./mvnw -B clean verify -Declipse.release=${{ matrix.eclipse }} ${{ matrix.java != '21' && '-Declipse.checkJava=false "-Dbuild.java.versions=[25,26)"' || '' }}
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-reports-${{ strategy.job-index }}
