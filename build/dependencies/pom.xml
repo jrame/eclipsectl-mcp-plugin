@@ -315,7 +315,7 @@
                 <artifactItem>
                   <groupId>org.jsoup</groupId>
                   <artifactId>jsoup</artifactId>
-                  <version>1.15.4</version>
+                  <version>1.24.1</version>
                   <outputDirectory>${bundle.dir}/flexmark</outputDirectory>
                 </artifactItem>
               </artifactItems>
