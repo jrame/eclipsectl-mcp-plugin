@@ -26,9 +26,9 @@
     <bundle.dir>${project.basedir}/../../plugins/plugin.eclipsectl.mcp.dependencies</bundle.dir>
     <embedded.clean.skip>false</embedded.clean.skip>
     <mcp.version>2.2.1</mcp.version>
-    <jackson.version>2.21.9</jackson.version>
+    <jackson.version>2.23.1</jackson.version>
     <!-- jackson-annotations has no patch releases since 2.20. -->
-    <jackson.annotations.version>2.21</jackson.annotations.version>
+    <jackson.annotations.version>2.23</jackson.annotations.version>
     <tomcat.version>10.1.63</tomcat.version>
     <tika.version>2.9.1</tika.version>
     <flexmark.version>0.64.8</flexmark.version>
@@ -156,7 +156,7 @@
                 <artifactItem>
                   <groupId>org.yaml</groupId>
                   <artifactId>snakeyaml</artifactId>
-                  <version>2.5</version>
+                  <version>2.7</version>
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
                 </artifactItem>
                 <!-- Embedded Tomcat for the HTTP MCP server -->
