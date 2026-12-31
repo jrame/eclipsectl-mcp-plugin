@@ -6,7 +6,7 @@
   <version>2.0.0-SNAPSHOT</version>
   <packaging>pom</packaging>
   <properties>
-    <tycho.version>4.0.10</tycho.version>
+    <tycho.version>4.0.13</tycho.version>
     <!-- Oldest supported Eclipse release; CI also runs the tests on newer ones with -Declipse.release=... -->
     <eclipse.release>2025-09/202509101001</eclipse.release>
     <!-- Set to false for Eclipse releases that need a newer Java than the 21 this plugin is compiled for -->
