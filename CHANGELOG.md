@@ -2,7 +2,7 @@
 
 Notable changes to EclipseCtl MCP. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 2.0.0 - 2026-12-31
 
 This version merges and renames tools, so it needs a matching version of the eclipsectl CLI: commands of CLI 0.2.x that use a removed tool fail.
 
