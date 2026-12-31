@@ -6,9 +6,11 @@
 
 Version: 1.0.0. Tools: 16.
 
+Eclipse refactorings that update every reference: rename, move, extract, inline and change signature. Where the preview parameter exists, preview=true returns the exact changes, which refactorApplyPreview then applies.
+
 ## moveResource
 
-Moves a file or folder to a different location within the project. For Java files, prefer using refactorMoveJavaType instead to ensure all references are updated.
+Moves a file or folder to a different location within the project. For Java files, prefer using refactorMoveType instead to ensure all references are updated.
 
 Hints: destructive.
 
@@ -151,7 +153,7 @@ Input schema type: object.
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
 
-## refactorMoveJavaType
+## refactorMoveType
 
 Moves a Java class/interface/enum to a different package using Eclipse's refactoring mechanism. This updates the package declaration and ALL references throughout the workspace. The target package will be created if it doesn't exist.
 
@@ -180,20 +182,6 @@ Input schema type: object.
 | newName | string | String | Yes | The new field name (a Java identifier) |
 | projectName | string | String | No | Optional project name |
 | preview | boolean | Boolean | No | Create a frozen preview and one-use previewId for refactorApplyPreview (default: false). False applies directly against current source without preview protection. |
-
-## refactorRenameJavaType
-
-Renames a Java class/interface/enum using Eclipse's refactoring mechanism. This updates the type name, file name, and ALL references throughout the workspace. Use this instead of renameFile for Java files to ensure all references are updated correctly.
-
-Hints: destructive.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/ |
-| filePath | string | String | Yes | The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/ |
-| newTypeName | string | String | Yes | The new name for the Java type (without .java extension, e.g., 'NewClassName') |
 
 ## refactorRenameMethod
 
@@ -224,6 +212,20 @@ Input schema type: object.
 | projectName | string | String | No | The name of the project containing the package. Optional if package is unique across projects. |
 | packageName | string | String | Yes | The current fully qualified package name (e.g., 'com.example.oldpackage') |
 | newPackageName | string | String | Yes | The new package name - can be fully qualified (e.g., 'com.example.newpackage') or just the last segment to rename |
+
+## refactorRenameType
+
+Renames a Java class/interface/enum using Eclipse's refactoring mechanism. This updates the type name, file name, and ALL references throughout the workspace. Use this instead of renameFile for Java files to ensure all references are updated correctly.
+
+Hints: destructive.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| projectName | string | String | No | The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/ |
+| filePath | string | String | Yes | The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/ |
+| newTypeName | string | String | Yes | The new name for the Java type (without .java extension, e.g., 'NewClassName') |
 
 ## refactorRenameVariable
 

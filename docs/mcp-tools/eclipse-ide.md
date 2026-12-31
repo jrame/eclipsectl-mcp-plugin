@@ -4,7 +4,9 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 34.
+Version: 1.0.0. Tools: 28.
+
+Main Eclipse server: explore the workspace and Java sources (including libraries), search text and files, build, and run tests and Maven.
 
 ## buildProjects
 
@@ -50,32 +52,6 @@ Input schema type: object.
 | javaVersion | integer | Integer | No | Optional Java feature version (8 or newer); requires a compatible installed JRE |
 | junitVersion | string | String | No | Optional JUnit version: 5; omitted means no tests or dependency |
 
-## fileSearch
-
-Searches for a plain substring in workspace files using Eclipse's text search engine. The search stops after 1000 matching lines.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| containingText | string | String | Yes | Text that must be contained in a line (plain substring, not regex) |
-| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
-
-## fileSearchRegExp
-
-Searches workspace files using a Java regular expression via Eclipse's text search engine. The search stops after 1000 matching lines.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| pattern | string | String | Yes | Java regular expression |
-| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |
-
 ## findFiles
 
 Finds workspace files matching the given glob patterns.
@@ -113,20 +89,6 @@ Input schema type: object.
 | --- | --- | --- | --- | --- |
 | code | string | String | Yes | The code to be formatted |
 | projectName | string | String | No | Optional project name to use project-specific formatter settings |
-
-## getCompilationErrors
-
-Retrieves compilation errors and problems from the workspace or a specific project. Can filter by severity level.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project to check (optional, if not specified checks all projects) |
-| severity | string | String | No | Filter by severity level, case-insensitive: 'ERROR', 'WARNING', 'INFO' or 'ALL' (default: 'ALL') |
-| maxResults | integer | Integer | No | Maximum number of problems to return (default: 50; values below 1 use the default) |
 
 ## getConsoleOutput
 
@@ -185,21 +147,6 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | fullyQualifiedName | string | String | Yes | The fully qualified name of the type (e.g. 'java.util.List' or 'x.y.A.B') |
-
-## getMethodCallHierarchy
-
-Retrieves the call hierarchy for a specified method, showing which methods call this method (callers) and which methods this method calls (callees). An unknown type or method, or an overloaded method name without methodSignature, is reported as an error.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| fullyQualifiedClassName | string | String | Yes | The fully qualified name of the class containing the method |
-| methodName | string | String | Yes | The name of the method to analyze |
-| methodSignature | string | String | No | Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded |
-| maxDepth | integer | Integer | No | Maximum depth of the call hierarchy to retrieve (default: 3; values below 1 use the default) |
 
 ## getOpenEditors
 
@@ -350,35 +297,6 @@ Input schema type: object.
 | projectName | string | String | Yes | The name of the project containing the resource |
 | resourcePath | string | String | Yes | The path to the resource relative to the project root, or absolute starting with /projectName/ |
 
-## runAllTests
-
-Runs all tests in the workspace or in a specified project if projectName is provided.
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | Optional project name to run tests from. If not specified, runs tests from all projects in the workspace. |
-| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
-
-## runClassTests
-
-Runs tests for a class (or several comma-separated TestNG classes) and returns the results.
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
-| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG |
-| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
-| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
-| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
-
 ## runMavenBuild
 
 Runs Maven goals on a project with the embedded M2E Maven and waits for the result. Returns the outcome (SUCCESS or FAILED), duration, per-project results and the relevant errors; failures, cancellations and timeouts are reported as errors. Maven builds run one at a time; the full output is in the "Maven Console" (getConsoleOutput).
@@ -394,25 +312,9 @@ Input schema type: object.
 | profiles | string | String | No | Optional comma-separated Maven profiles to activate |
 | timeout | integer | Integer | No | Maximum time in seconds to wait for the build, including the wait for another Maven build (0 for no timeout; default: 0, bounded by the global tool timeout). On expiry the build is cancelled. |
 
-## runPackageTests
+## runTests
 
-Runs the tests of a package, in every source folder that declares it (e.g. src/main/java and src/test/java), and returns the results. As in Eclipse, a JUnit 5 package run also includes the subpackages.
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
-| packageName | string | String | Yes | The fully qualified package name containing the tests |
-| timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
-| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
-| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
-
-## runTestMethod
-
-Runs a specific test method and returns the results.
+Runs JUnit or TestNG tests and returns the results: one method (className and methodName), one class (className), one package (packageName, in every source folder that declares it), one project (projectName alone) or the whole workspace (no target). As in Eclipse, a JUnit 5 package run also includes the subpackages.
 
 Hints: non-destructive, open-world.
 
@@ -420,12 +322,13 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | No | Optional project containing the tests. If not specified, the open Java projects of the workspace are searched and an ambiguous match is reported. |
-| className | string | String | Yes | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest) |
-| methodName | string | String | Yes | The name of the test method to run. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int). |
+| projectName | string | String | No | Project containing the tests. If omitted with a package or class, the open Java projects are searched and an ambiguous match is reported. |
+| packageName | string | String | No | Fully qualified package to run. Not with className. |
+| className | string | String | No | Simple or fully qualified name of the test class (e.g. FooTest or com.example.FooTest); several comma-separated classes for TestNG, without methodName |
+| methodName | string | String | No | Test method of className. For an overloaded method, add its parameter types (simple or qualified names), e.g. check(int) or check(String, int). |
 | timeout | integer | Integer | No | Maximum time in seconds to wait for each test launch (default: 60; 0 or less uses the default). A timeout is reported as an error |
-| type | string | String | No | Test framework: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
-| debug | boolean | Boolean | No | Launch in debug mode so breakpoints suspend the tests (default: false) |
+| type | string | String | No | Test framework of a package or class: 'auto' (default, detected from annotations and imports), 'junit4', 'junit5' or 'testng'. TestNG runs include the classes and methods required by dependsOnGroups and dependsOnMethods, transitively. |
+| debug | boolean | Boolean | No | Launch the tests of a package or class in debug mode so breakpoints suspend them (default: false) |
 
 ## searchAndReplace
 
@@ -443,3 +346,17 @@ Input schema type: object.
 | projectName | string | String | No | Optional project to limit the search to (default: all open projects) |
 | preview | boolean | Boolean | No | If true, writes nothing and returns per-file counts, the unified diff and a one-use previewId (default: false) |
 | previewId | string | String | No | Optional previewId returned by preview=true: applies exactly the previewed changes. The other arguments must be identical to the preview call |
+
+## searchText
+
+Searches the lines of workspace files for a text, or for a Java regular expression with regex=true, using Eclipse's text search engine. The search stops after 1000 matching lines.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| text | string | String | Yes | Text that must be contained in a line (plain substring), or a Java regular expression when regex is true |
+| regex | boolean | Boolean | No | If true, text is a Java regular expression (default: false) |
+| fileNamePatterns | string or array of string | Object | No | Optional file name patterns. Accepts either an array (e.g. &#91;"&#42;.java", "&#42;.xml"&#93;) or a string (e.g. "&#42;.java,&#42;.xml"). If omitted, all files are searched. |

@@ -214,14 +214,15 @@ public class BreakpointManagementService extends DebugServiceBase {
 	}
 
 	/**
-	 * Enable a breakpoint.
+	 * Enable or disable a breakpoint, which keeps its condition and hit count.
 	 *
 	 * @param filePath Path to the file
 	 * @param lineNumber Line number
+	 * @param enabled True to enable, false to disable
 	 * @param projectName Optional project name
 	 * @return Success or error message
 	 */
-	public String enableBreakpoint(String filePath, int lineNumber, String projectName) {
+	public String setBreakpointEnabled(String filePath, int lineNumber, boolean enabled, String projectName) {
 		try {
 			return uiSync.syncCall(() -> {
 				// Resolve file
@@ -255,66 +256,12 @@ public class BreakpointManagementService extends DebugServiceBase {
 					return ToolExecution.error("Error: No breakpoint found at " + file.getName() + ":" + lineNumber);
 				}
 
-				// Enable breakpoint
-				targetBreakpoint.setEnabled(true);
+				targetBreakpoint.setEnabled(enabled);
 
-				return "Breakpoint enabled at " + file.getName() + ":" + lineNumber;
+				return "Breakpoint " + (enabled ? "enabled" : "disabled") + " at " + file.getName() + ":" + lineNumber;
 			});
 		} catch (Exception e) {
-			logger.error("Error enabling breakpoint", e);
-			return ToolExecution.error("Error: " + e.getMessage());
-		}
-	}
-
-	/**
-	 * Disable a breakpoint.
-	 *
-	 * @param filePath Path to the file
-	 * @param lineNumber Line number
-	 * @param projectName Optional project name
-	 * @return Success or error message
-	 */
-	public String disableBreakpoint(String filePath, int lineNumber, String projectName) {
-		try {
-			return uiSync.syncCall(() -> {
-				// Resolve file
-				IFile file = ResourceUtilities.findFile(projectName, filePath);
-				if (file == null || !file.exists()) {
-					return ToolExecution.error("Error: File not found: " + filePath);
-				}
-
-				IResource resource = file;
-
-				// Find breakpoint at this location
-				IBreakpoint[] breakpoints = DebugPlugin.getDefault().getBreakpointManager()
-						.getBreakpoints(JDIDebugModel.getPluginIdentifier());
-
-				IJavaLineBreakpoint targetBreakpoint = null;
-				for (IBreakpoint bp : breakpoints) {
-					if (bp instanceof IJavaLineBreakpoint) {
-						IJavaLineBreakpoint jbp = (IJavaLineBreakpoint) bp;
-						IMarker marker = jbp.getMarker();
-						if (marker != null && marker.getResource().equals(resource)) {
-							int bpLine = marker.getAttribute(IMarker.LINE_NUMBER, -1);
-							if (bpLine == lineNumber) {
-								targetBreakpoint = jbp;
-								break;
-							}
-						}
-					}
-				}
-
-				if (targetBreakpoint == null) {
-					return ToolExecution.error("Error: No breakpoint found at " + file.getName() + ":" + lineNumber);
-				}
-
-				// Disable breakpoint
-				targetBreakpoint.setEnabled(false);
-
-				return "Breakpoint disabled at " + file.getName() + ":" + lineNumber;
-			});
-		} catch (Exception e) {
-			logger.error("Error disabling breakpoint", e);
+			logger.error("Error enabling or disabling breakpoint", e);
 			return ToolExecution.error("Error: " + e.getMessage());
 		}
 	}

@@ -23,7 +23,7 @@ import eclipsectlmcp.mcp.services.WorkspaceBuildService;
 import eclipsectlmcp.mcp.servers.EclipseIntegrationsMcpServer;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapperSupplier;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
 import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 
@@ -361,14 +361,14 @@ public class JavaRefactoringServiceTest {
                 refactorClient.initialize();
                 buildClient.initialize();
                 var renameTool = refactorClient.listTools().tools().stream().filter(t -> t.name().equals("refactorRenameMethod")).findFirst().orElseThrow();
-                assertEquals("boolean", ((Map<?, ?>) renameTool.inputSchema().properties().get("preview")).get("type"));
+                assertEquals("boolean", ((Map<?, ?>) ((Map<?, ?>) renameTool.inputSchema().get("properties")).get("preview")).get("type"));
                 var buildTool = buildClient.listTools().tools().stream().filter(t -> t.name().equals("buildProjects")).findFirst().orElseThrow();
-                assertEquals("integer", ((Map<?, ?>) buildTool.inputSchema().properties().get("timeoutSeconds")).get("type"));
+                assertEquals("integer", ((Map<?, ?>) ((Map<?, ?>) buildTool.inputSchema().get("properties")).get("timeoutSeconds")).get("type"));
                 String original = unit.getSource();
                 var variableTool = refactorClient.listTools().tools().stream().filter(t -> t.name().equals("refactorRenameVariable")).findFirst().orElseThrow();
-                assertEquals("integer", ((Map<?, ?>) variableTool.inputSchema().properties().get("lineNumber")).get("type"));
-                assertEquals("integer", ((Map<?, ?>) variableTool.inputSchema().properties().get("offset")).get("type"));
-                assertFalse(variableTool.inputSchema().required().contains("offset"));
+                assertEquals("integer", ((Map<?, ?>) ((Map<?, ?>) variableTool.inputSchema().get("properties")).get("lineNumber")).get("type"));
+                assertEquals("integer", ((Map<?, ?>) ((Map<?, ?>) variableTool.inputSchema().get("properties")).get("offset")).get("type"));
+                assertFalse(((java.util.List<?>) variableTool.inputSchema().get("required")).contains("offset"));
                 var variablePreview = refactorClient.callTool(new McpSchema.CallToolRequest("refactorRenameVariable",
                         Map.of("projectName", name(), "filePath", "Example", "oldName", "value", "newName", "amount", "lineNumber", 8, "methodName", "compute", "preview", true)));
                 assertFalse(variablePreview.isError(), variablePreview.toString());

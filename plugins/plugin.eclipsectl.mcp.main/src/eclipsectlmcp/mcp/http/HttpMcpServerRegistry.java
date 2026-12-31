@@ -16,10 +16,7 @@ import org.eclipse.e4.ui.workbench.lifecycle.PostWorkbenchClose;
 import eclipsectlmcp.mcp.McpServerDescriptor;
 import eclipsectlmcp.mcp.McpServerFactory;
 import eclipsectlmcp.mcp.McpServerRepository;
-import io.modelcontextprotocol.json.McpJsonMapperSupplier;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapperSupplier;
 import io.modelcontextprotocol.server.McpSyncServer;
-import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import jakarta.annotation.PostConstruct;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
@@ -30,7 +27,6 @@ import jakarta.servlet.Servlet;
 public class HttpMcpServerRegistry
 {
 
-    private static final String MCP_ENDPOINT = "/mcp";
     /** Servlet spec: an async timeout of zero or less means no timeout. */
     private static final long NO_ASYNC_TIMEOUT = -1;
 
@@ -50,7 +46,6 @@ public class HttpMcpServerRegistry
     private final ArrayList<String> endpoints = new ArrayList<>();
 
     private Tomcat tomcat;
-    private McpJsonMapperSupplier jsonMapperSupplier = new JacksonMcpJsonMapperSupplier();
 
 
     public HttpMcpServerRegistry()
@@ -119,7 +114,7 @@ public class HttpMcpServerRegistry
                 if ( updated.enabled() )
                 {
                     var implementation = mcpServerRepository.makeImplementation( updated.name() );
-                    var transportProvider = createStreamableHttpTransportProvider( updated.name() );
+                    var transportProvider = HttpMcpServletConfiguration.createTransport( updated.name() );
                     var server = mcpServerFactory.createSyncServer( implementation, transportProvider );
                     servers.add( server );
                     addServlet(context, updated.name(), transportProvider);  // Pass context and name
@@ -142,16 +137,6 @@ public class HttpMcpServerRegistry
         endpoints.add(serverName);
     }
 
-    private HttpServletStreamableServerTransportProvider createStreamableHttpTransportProvider( String name )
-    {
-        var transportProvider = HttpServletStreamableServerTransportProvider.builder()
-                .jsonMapper(jsonMapperSupplier.get())
-//                .keepAliveInterval(Duration.ofSeconds(10))
-                .mcpEndpoint(MCP_ENDPOINT + "/" + name )
-                .build();
-        return transportProvider;
-    }
-    
     public List<String> listEndpoints()
     {
         var config = httpServerPreferencesProvider.get();

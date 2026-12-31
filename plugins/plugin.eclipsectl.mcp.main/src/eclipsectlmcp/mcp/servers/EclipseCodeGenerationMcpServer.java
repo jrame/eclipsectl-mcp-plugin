@@ -16,7 +16,7 @@ import jakarta.inject.Inject;
  * MCP server for Java code generation operations like generating getters/setters.
  */
 @Creatable
-@McpServer(name = "eclipse-codegen")
+@McpServer(name = "eclipse-codegen", description = "Generates Java members with Eclipse: getters and setters, toString/equals/hashCode, and overrides of inherited methods.")
 public class EclipseCodeGenerationMcpServer {
 
     @Inject

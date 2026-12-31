@@ -247,16 +247,17 @@ public class DebugServiceTest {
 		service.addBreakpoint("src/com/Foo.java", 5, TEST_PROJECT_NAME, null, null);
 
 		// Disable it
-		String disableResult = service.disableBreakpoint("src/com/Foo.java", 5, TEST_PROJECT_NAME);
+		String disableResult = service.setBreakpointEnabled("src/com/Foo.java", 5, false, TEST_PROJECT_NAME);
 		System.out.println("Disable: " + disableResult);
 		assertNotNull(disableResult);
-		assertTrue(disableResult.contains("disabled") || disableResult.contains("Error"));
+		assertEquals("Breakpoint disabled at Foo.java:5", disableResult);
+		assertTrue(service.listBreakpoints().toLowerCase().contains("disabled"), service.listBreakpoints());
 
 		// Enable it
-		String enableResult = service.enableBreakpoint("src/com/Foo.java", 5, TEST_PROJECT_NAME);
+		String enableResult = service.setBreakpointEnabled("src/com/Foo.java", 5, true, TEST_PROJECT_NAME);
 		System.out.println("Enable: " + enableResult);
 		assertNotNull(enableResult);
-		assertTrue(enableResult.contains("enabled") || enableResult.contains("Error"));
+		assertEquals("Breakpoint enabled at Foo.java:5", enableResult);
 	}
 
 	// ===== Configuration Tests =====
@@ -264,7 +265,7 @@ public class DebugServiceTest {
 	@Test
 	public void testListDebugConfigurations() {
 		System.out.println("\n=== Test: List Debug Configurations ===");
-		String result = service.listRunConfigurations();
+		String result = service.listLaunchConfigurations();
 		System.out.println("Result: " + result);
 		assertNotNull(result);
 		assertTrue(result.contains("configuration") || result.contains("Error"), "Unexpected: " + result);
@@ -425,7 +426,7 @@ public class DebugServiceTest {
 	@Test
 	public void testLaunchDebugConfigNotFound() {
 		System.out.println("\n=== Test: Launch Debug Config - Not Found ===");
-		String result = service.runDebug("NonExistentConfig", false);
+		String result = service.runLaunchConfiguration("NonExistentConfig", "debug", false);
 		System.out.println("Result: " + result);
 		assertNotNull(result);
 		assertTrue(result.contains("Error") && result.contains("not found"), "Unexpected: " + result);
@@ -436,7 +437,7 @@ public class DebugServiceTest {
 	@Test
 	public void testStepIntoNoSession() {
 		System.out.println("\n=== Test: Step Into - No Session ===");
-		String result = service.stepInto();
+		String result = service.step("into");
 		System.out.println("Result: " + result);
 		assertNotNull(result);
 		assertTrue(result.contains("Error") && result.contains("No active debug session"), "Unexpected: " + result);
@@ -445,7 +446,7 @@ public class DebugServiceTest {
 	@Test
 	public void testStepOverNoSession() {
 		System.out.println("\n=== Test: Step Over - No Session ===");
-		String result = service.stepOver();
+		String result = service.step("over");
 		System.out.println("Result: " + result);
 		assertNotNull(result);
 		assertTrue(result.contains("Error") && result.contains("No active debug session"));
@@ -454,10 +455,24 @@ public class DebugServiceTest {
 	@Test
 	public void testStepReturnNoSession() {
 		System.out.println("\n=== Test: Step Return - No Session ===");
-		String result = service.stepReturn();
+		String result = service.step("return");
 		System.out.println("Result: " + result);
 		assertNotNull(result);
 		assertTrue(result.contains("Error") && result.contains("No active debug session"));
+	}
+
+	@Test
+	public void testStepRefusesAnUnknownKind() throws Exception {
+		var result = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.step("out"));
+		assertTrue(result.isError());
+		assertEquals("Error: Unknown step kind 'out'. Use 'into', 'over' or 'return'.", result.value());
+	}
+
+	@Test
+	public void testLaunchRefusesAnUnknownMode() throws Exception {
+		var result = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.runLaunchConfiguration("MainHelloWorld", "coverage", false));
+		assertTrue(result.isError());
+		assertTrue(result.value().toString().startsWith("Error: Unknown mode 'coverage'. Use 'run' or 'debug'"), result.value().toString());
 	}
 
 	@Test
@@ -749,7 +764,7 @@ public class DebugServiceTest {
 
 		// 8. Step over
 		System.out.println("\n--- Step 8: Step over ---");
-		String stepResult = service.stepOver();
+		String stepResult = service.step("over");
 		System.out.println("Step over: " + stepResult);
 		assertTrue(stepResult.contains("Stepping over"), "Step over failed: " + stepResult);
 
@@ -765,7 +780,7 @@ public class DebugServiceTest {
 		System.out.println("\n--- Step 10: Step into ---");
 		// Re-check if still suspended before stepping
 		if (statusAfterStep.contains("\"suspended\"")) {
-			String stepIntoResult = service.stepInto();
+			String stepIntoResult = service.step("into");
 			System.out.println("Step into: " + stepIntoResult);
 			Thread.sleep(1000);
 		}
@@ -774,7 +789,7 @@ public class DebugServiceTest {
 		System.out.println("\n--- Step 11: Step return ---");
 		String statusBeforeReturn = service.getDebugStatus();
 		if (statusBeforeReturn.contains("\"suspended\"")) {
-			String stepReturnResult = service.stepReturn();
+			String stepReturnResult = service.step("return");
 			System.out.println("Step return: " + stepReturnResult);
 			Thread.sleep(1000);
 		}

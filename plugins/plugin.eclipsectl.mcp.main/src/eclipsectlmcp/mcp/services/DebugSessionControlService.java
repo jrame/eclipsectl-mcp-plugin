@@ -4,8 +4,8 @@ import eclipsectlmcp.mcp.ToolExecution;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
-import org.eclipse.core.runtime.CoreException;
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchConfiguration;
@@ -16,69 +16,17 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 
 /**
  * Service for controlling debug sessions.
- * Handles launching, stepping, resuming, suspending, and terminating debug sessions.
+ * Handles stepping, resuming, suspending, and terminating debug sessions.
  */
 @Creatable
 public class DebugSessionControlService extends DebugServiceBase {
-
-	/**
-	 * Launch a debug configuration by name.
-	 *
-	 * @param configName Name of the debug configuration
-	 * @param waitForCompletion If true, waits for the process to terminate (max 120s)
-	 * @return Success or error message with log path
-	 */
-	public String runDebug(String configName, boolean waitForCompletion) {
-		try {
-			ILaunch launch = uiSync.syncCall(() -> launchLogService.capture(configName, "debug",
-					() -> launchDebugConfiguration(configName)));
-			if (launch == null) {
-				return ToolExecution.error("Error: Debug configuration '" + configName + "' not found. " +
-						"Use listRunConfigurations to see available configurations.");
-			}
-			// TestNG connects its result receiver via async UI work after launching.
-			// Waiting on that thread prevents the test run from completing.
-			String launchIdLine = LaunchHistory.idLine(launch);
-			String logPath = launchLogService.startLogging(launch, configName, "debug");
-			if (waitForCompletion) {
-				LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
-				if (result != null) {
-					return "Launch '" + configName + "' completed (debug mode).\n" +
-							launchIdLine + "Log: " + logPath + "\n" +
-							"Exit code: " + result.getExitCodeText() + "\n" +
-							"Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
-				}
-				// The caller asked for the outcome and did not get it: report the wait as failed.
-				return ToolExecution.error("Error: Launch '" + configName + "' timed out after 120s (debug mode).\n" +
-						launchIdLine + "Log: " + logPath + "\n" +
-						"Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
-			}
-			return "Launch '" + configName + "' started (debug mode).\n" +
-					launchIdLine + "Log: " + logPath + "\n" +
-					"Status: RUNNING\n" +
-					"Use getDebugStatus to check session status." + LaunchTestSummary.describe(launch);
-		} catch (Exception e) {
-			logger.error("Error launching debug configuration", e);
-			return ToolExecution.error("Error: " + e.getMessage());
-		}
-	}
-
-	ILaunch launchDebugConfiguration(String configName) throws CoreException {
-		ILaunchManager manager = DebugPlugin.getDefault().getLaunchManager();
-		for (ILaunchConfiguration config : manager.getLaunchConfigurations()) {
-			if (config.getName().equalsIgnoreCase(configName)) {
-				return config.launch(ILaunchManager.DEBUG_MODE, null);
-			}
-		}
-		return null;
-	}
 
 	/**
 	 * List all available run/launch configurations.
 	 *
 	 * @return Formatted list of run configurations
 	 */
-	public String listRunConfigurations() {
+	public String listLaunchConfigurations() {
 		try {
 			return uiSync.syncCall(() -> {
 				ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
@@ -86,11 +34,11 @@ public class DebugSessionControlService extends DebugServiceBase {
 						TemporaryLaunchConfigurations.visible(launchManager.getLaunchConfigurations());
 
 				if (configs.isEmpty()) {
-					return "No run configurations found.";
+					return "No launch configurations found.";
 				}
 
 				StringBuilder sb = new StringBuilder();
-				sb.append(configs.size()).append(" run configuration(s):\n\n");
+				sb.append(configs.size()).append(" launch configuration(s):\n\n");
 
 				for (ILaunchConfiguration config : configs) {
 					sb.append("- ").append(config.getName());
@@ -116,103 +64,57 @@ public class DebugSessionControlService extends DebugServiceBase {
 				return sb.toString();
 			});
 		} catch (Exception e) {
-			logger.error("Error listing run configurations", e);
+			logger.error("Error listing launch configurations", e);
 			return ToolExecution.error("Error: " + e.getMessage());
 		}
 	}
 
 	/**
-	 * Step into the next method call (F5).
+	 * Step in the suspended thread: into the next call (F5), over the current line (F6) or out of the method (F7).
 	 *
+	 * @param kind "into", "over" or "return"
 	 * @return Success or error message
 	 */
-	public String stepInto() {
+	public String step(String kind) {
+		String wanted = kind == null ? "" : kind.strip().toLowerCase(Locale.ROOT);
+		if (!List.of("into", "over", "return").contains(wanted)) {
+			return ToolExecution.error("Error: Unknown step kind '" + kind + "'. Use 'into', 'over' or 'return'.");
+		}
 		try {
 			return uiSync.syncCall(() -> {
 				IDebugTarget debugTarget = getActiveDebugTarget();
 				if (debugTarget == null) {
 					return ToolExecution.error("Error: No active debug session. Please launch a debug configuration first.");
 				}
-
-				IThread suspendedThread = getSuspendedThread(debugTarget);
-				if (suspendedThread == null) {
+				IThread thread = getSuspendedThread(debugTarget);
+				if (thread == null) {
 					return ToolExecution.error("Error: Debug session is not suspended. Set a breakpoint or suspend execution first.");
 				}
-
-				if (!suspendedThread.canStepInto()) {
-					return ToolExecution.error("Error: Cannot step into at current location.");
+				boolean possible = switch (wanted) {
+					case "into" -> thread.canStepInto();
+					case "over" -> thread.canStepOver();
+					default -> thread.canStepReturn();
+				};
+				if (!possible) {
+					return ToolExecution.error("Error: Cannot step " + wanted + " at current location.");
 				}
-
-				suspendedThread.stepInto();
-				return "Stepping into method...";
+				switch (wanted) {
+					case "into" -> thread.stepInto();
+					case "over" -> thread.stepOver();
+					default -> thread.stepReturn();
+				}
+				return switch (wanted) {
+					case "into" -> "Stepping into method...";
+					case "over" -> "Stepping over line...";
+					default -> "Stepping out of method...";
+				};
 			});
 		} catch (Exception e) {
-			logger.error("Error stepping into", e);
+			logger.error("Error stepping " + wanted, e);
 			return ToolExecution.error("Error: " + e.getMessage());
 		}
 	}
 
-	/**
-	 * Step over the current line (F6).
-	 *
-	 * @return Success or error message
-	 */
-	public String stepOver() {
-		try {
-			return uiSync.syncCall(() -> {
-				IDebugTarget debugTarget = getActiveDebugTarget();
-				if (debugTarget == null) {
-					return ToolExecution.error("Error: No active debug session. Please launch a debug configuration first.");
-				}
-
-				IThread suspendedThread = getSuspendedThread(debugTarget);
-				if (suspendedThread == null) {
-					return ToolExecution.error("Error: Debug session is not suspended. Set a breakpoint or suspend execution first.");
-				}
-
-				if (!suspendedThread.canStepOver()) {
-					return ToolExecution.error("Error: Cannot step over at current location.");
-				}
-
-				suspendedThread.stepOver();
-				return "Stepping over line...";
-			});
-		} catch (Exception e) {
-			logger.error("Error stepping over", e);
-			return ToolExecution.error("Error: " + e.getMessage());
-		}
-	}
-
-	/**
-	 * Step out of the current method (F7).
-	 *
-	 * @return Success or error message
-	 */
-	public String stepReturn() {
-		try {
-			return uiSync.syncCall(() -> {
-				IDebugTarget debugTarget = getActiveDebugTarget();
-				if (debugTarget == null) {
-					return ToolExecution.error("Error: No active debug session. Please launch a debug configuration first.");
-				}
-
-				IThread suspendedThread = getSuspendedThread(debugTarget);
-				if (suspendedThread == null) {
-					return ToolExecution.error("Error: Debug session is not suspended. Set a breakpoint or suspend execution first.");
-				}
-
-				if (!suspendedThread.canStepReturn()) {
-					return ToolExecution.error("Error: Cannot step return at current location.");
-				}
-
-				suspendedThread.stepReturn();
-				return "Stepping out of method...";
-			});
-		} catch (Exception e) {
-			logger.error("Error stepping return", e);
-			return ToolExecution.error("Error: " + e.getMessage());
-		}
-	}
 
 	/**
 	 * Resume execution (F8).

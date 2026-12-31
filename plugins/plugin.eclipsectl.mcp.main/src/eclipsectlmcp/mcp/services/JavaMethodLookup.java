@@ -11,7 +11,8 @@ import org.eclipse.jdt.core.Signature;
 /**
  * Selects one method of a type from its name and an optional, human-readable parameter list such as
  * {@code "String, int"}, {@code "(java.util.List<String>)"} or {@code "()"}. JDT type signatures
- * ({@code "QString;,I"}) are still accepted. Parameter types match on their erasure, by qualified or simple name.
+ * ({@code "QString;,I"}) are still accepted. Parameter types match on their erasure: a simple name matches the type in
+ * any package, a qualified name only that type.
  */
 public final class JavaMethodLookup
 {
@@ -99,19 +100,68 @@ public final class JavaMethodLookup
         return types;
     }
 
-    private static boolean matches(IMethod method, List<String> requested)
+    static boolean matches(IMethod method, List<String> requested) throws JavaModelException
     {
         String[] actual = method.getParameterTypes();
         if (actual.length != requested.size())
             return false;
         for (int i = 0; i < actual.length; i++)
         {
-            String declared = normalize(Signature.toString(Signature.getTypeErasure(actual[i])));
-            String wanted = normalize(requested.get(i));
-            if (!declared.equals(wanted) && !simpleName(declared).equals(simpleName(wanted)))
+            if (!matches(method.getDeclaringType(), Signature.getTypeErasure(actual[i]), normalize(requested.get(i))))
                 return false;
         }
         return true;
+    }
+
+    private static boolean matches(IType context, String signature, String wanted) throws JavaModelException
+    {
+        String declared = normalize(Signature.toString(signature));
+        if (declared.equals(wanted))
+            return true;
+        if (!wanted.contains("."))
+            return simpleName(declared).equals(wanted);
+        List<String> resolved = resolvedNames(context, signature);
+        if (resolved.isEmpty()) // Not on the classpath: compare what the source says.
+            return endsWithName(declared, wanted) || endsWithName(wanted, declared);
+        return resolved.stream().anyMatch(name -> endsWithName(name, wanted));
+    }
+
+    /**
+     * The qualified names a type signature can stand for in the source of {@code context}, usually one: source code names
+     * most types through an import. Empty when the type is unknown, or is a type variable.
+     */
+    static List<String> resolvedNames(IType context, String signature) throws JavaModelException
+    {
+        String declared = normalize(Signature.toString(Signature.getTypeErasure(signature)));
+        if (Signature.getElementType(signature).charAt(0) != Signature.C_UNRESOLVED)
+            return List.of(declared);
+        int brackets = declared.indexOf('[');
+        String suffix = brackets < 0 ? "" : declared.substring(brackets);
+        String[][] resolved = context.resolveType(brackets < 0 ? declared : declared.substring(0, brackets));
+        List<String> names = new ArrayList<>();
+        for (String[] name : resolved == null ? new String[0][] : resolved)
+            names.add((name[0].isEmpty() ? "" : name[0] + ".") + name[1] + suffix);
+        return names;
+    }
+
+    /** Whether two methods have the same name and parameter types with the same simple names, such as two Date types. */
+    static boolean sameSimpleNames(IMethod one, IMethod other)
+    {
+        return one.getElementName().equals(other.getElementName()) && simpleParameterTypes(one).equals(simpleParameterTypes(other));
+    }
+
+    private static List<String> simpleParameterTypes(IMethod method)
+    {
+        List<String> names = new ArrayList<>();
+        for (String type : method.getParameterTypes())
+            names.add(simpleName(normalize(Signature.toString(Signature.getTypeErasure(type)))));
+        return names;
+    }
+
+    /** Whether {@code name} is {@code end}, or ends with it as in {@code java.util.Map.Entry} and {@code Map.Entry}. */
+    private static boolean endsWithName(String name, String end)
+    {
+        return name.equals(end) || name.endsWith("." + end);
     }
 
     /** Erasure without blanks; varargs as arrays; a trailing parameter name ("String name") is dropped. */

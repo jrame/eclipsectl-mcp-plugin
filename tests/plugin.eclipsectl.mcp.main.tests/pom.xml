@@ -9,6 +9,9 @@
   </parent>
   <artifactId>eclipsectlmcp.plugin.main.tests</artifactId>
   <packaging>eclipse-test-plugin</packaging>
+  <properties>
+    <tests.platform.args></tests.platform.args>
+  </properties>
   <build>
     <plugins>
       <plugin>
@@ -20,7 +23,7 @@
           <useUIHarness>true</useUIHarness>
           <useUIThread>false</useUIThread>
           <application>org.eclipse.ui.ide.workbench</application>
-          <argLine>-Xmx2g</argLine>
+          <argLine>-Xmx2g ${tests.platform.args}</argLine>
           <forkedProcessTimeoutInSeconds>900</forkedProcessTimeoutInSeconds>
           <failIfNoTests>true</failIfNoTests>
         </configuration>
@@ -28,6 +31,18 @@
     </plugins>
   </build>
   <profiles>
+    <profile>
+      <id>macos-ui-thread</id>
+      <activation>
+        <os>
+          <family>mac</family>
+        </os>
+      </activation>
+      <properties>
+        <!-- SWT only runs on the first thread of the process on macOS. -->
+        <tests.platform.args>-XstartOnFirstThread</tests.platform.args>
+      </properties>
+    </profile>
     <profile>
       <id>ecd-integration</id>
       <activation>

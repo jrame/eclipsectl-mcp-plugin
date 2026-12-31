@@ -24,8 +24,8 @@ import io.modelcontextprotocol.spec.McpSchema;
 public class ToolAnnotationHintsTest
 {
     /** Prefixes of tools that change, overwrite or delete workspace or program state: never read-only. */
-    private static final List<String> MUTATING_PREFIXES = List.of("add", "apply", "build", "create", "delete", "disable",
-            "enable", "formatFile", "generate", "implement", "import", "move", "organize", "refactor", "refresh", "remove",
+    private static final List<String> MUTATING_PREFIXES = List.of("add", "apply", "build", "create", "delete",
+            "formatFile", "generate", "implement", "import", "move", "organize", "refactor", "refresh", "remove",
             "rename", "replace", "reset", "resume", "run", "searchAndReplace", "select", "set", "step", "suspend", "terminate", "update", "write");
     /** Prefixes of tools that overwrite, delete or rewrite existing content: always destructive. */
     private static final List<String> DESTRUCTIVE_PREFIXES = List.of("apply", "delete", "move", "organize", "refactor",
@@ -48,7 +48,9 @@ public class ToolAnnotationHintsTest
             for (var tool : (List<McpSchema.Tool>) extract.invoke(factory, (Object) executor.getFunctions()))
                 assertNull(tools.put(tool.name(), tool), "duplicate tool " + tool.name());
         }
-        assertEquals(103, tools.size());
+        assertEquals(90, tools.size());
+        for (String name : tools.keySet())
+            assertTrue(name.matches("[a-z]+([A-Z][a-z]+)*"), "tool names are lowerCamelCase verbs: " + name);
     }
 
     @Test
@@ -79,7 +81,7 @@ public class ToolAnnotationHintsTest
             assertTrue(hints.idempotentHint(), tool.name());
         }
         assertTrue(readOnly > 0);
-        for (String name : List.of("listProjects", "fileSearch", "readJava", "formatCode", "getSource", "refactorGetPreview",
+        for (String name : List.of("listProjects", "searchText", "readJava", "formatCode", "getSource", "refactorGetPreview",
                 "getVariables", "listBreakpoints"))
             assertTrue(tools.get(name).annotations().readOnlyHint(), name);
     }
@@ -105,7 +107,7 @@ public class ToolAnnotationHintsTest
         for (var tool : tools.values())
             if (tool.name().startsWith("run"))
                 assertTrue(tool.annotations().openWorldHint(), tool.name());
-        for (String name : List.of("runDebug", "runCoverage", "runMavenBuild", "resume", "stepOver"))
+        for (String name : List.of("runLaunchConfiguration", "runTests", "runCoverage", "runMavenBuild", "resume", "step"))
             assertTrue(tools.get(name).annotations().openWorldHint(), name);
         assertFalse(tools.get("listProjects").annotations().openWorldHint());
     }
@@ -115,7 +117,7 @@ public class ToolAnnotationHintsTest
     {
         // Non-destructive writes: they add or start something without losing existing state.
         for (String name : List.of("addBreakpoint", "createJavaProject", "createDirectories", "generateGettersSetters",
-                "runAllTests", "buildProjects", "stepInto", "resume"))
+                "runTests", "buildProjects", "step", "setBreakpointEnabled", "resume"))
             assertFalse(tools.get(name).annotations().destructiveHint(), name);
         // Destructive: preview creation lives in the same tool as direct application (preview=false).
         for (String name : List.of("refactorRenameMethod", "refactorApplyPreview", "applyQuickFix", "removeLines",

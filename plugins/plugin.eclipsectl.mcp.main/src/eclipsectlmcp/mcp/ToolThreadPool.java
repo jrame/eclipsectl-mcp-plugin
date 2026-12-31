@@ -48,10 +48,18 @@ public final class ToolThreadPool
 
     private static ThreadFactory threadFactory()
     {
-        return runnable -> {
-            Thread thread = new Thread(runnable, "eclipsectl-mcp-tool-" + THREAD_COUNTER.incrementAndGet());
-            thread.setDaemon(true);
-            return thread;
-        };
+        return runnable -> daemon(runnable, "eclipsectl-mcp-tool-" + THREAD_COUNTER.incrementAndGet());
+    }
+
+    /**
+     * A daemon thread for work that outlives one HTTP request. It would otherwise inherit the context class loader of
+     * the web application whose request created it, which fails to load anything once the HTTP server is restarted.
+     */
+    static Thread daemon(Runnable runnable, String name)
+    {
+        Thread thread = new Thread(runnable, name);
+        thread.setDaemon(true);
+        thread.setContextClassLoader(ToolThreadPool.class.getClassLoader());
+        return thread;
     }
 }

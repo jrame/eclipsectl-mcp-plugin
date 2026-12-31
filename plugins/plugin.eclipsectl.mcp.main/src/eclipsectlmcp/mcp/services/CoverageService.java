@@ -65,7 +65,7 @@ public class CoverageService {
 						() -> launchCoverageConfiguration(configName)));
 				if (launch == null) {
 					return ToolExecution.error("Error: Launch configuration '" + configName + "' not found. "
-							+ "Use listRunConfigurations to see available configurations.");
+							+ "Use listLaunchConfigurations to see available configurations.");
 				}
 
 				// TestNG connects its result receiver through queued UI work after launch.

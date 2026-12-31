@@ -4,15 +4,55 @@ Notable changes to EclipseCtl MCP. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+This version merges and renames tools, so it needs a matching version of the eclipsectl CLI: commands of CLI 0.2.x that use a removed tool fail.
+
+### Breaking changes
+
+The 103 tools become 90. Parameters that are not mentioned keep their names.
+
+| Before | Now |
+| --- | --- |
+| `open_type` | `findType` |
+| `call_hierarchy`, `getMethodCallHierarchy` (`eclipse-ide`) | `getCallHierarchy` (`eclipse`), with `maxDepth` (default 1) |
+| `problems`, `getMarkers`, `getCompilationErrors` (`eclipse-ide`) | `getProblems` (`eclipse`), with `projectName`, `filePath`, `severity` (default `error`), `maxResults` (default 50) and `skipUnknownLocation` |
+| `run` (`eclipse`), `runDebug` | `runLaunchConfiguration` (`eclipse-debug`), with `configName` and `mode` (`run` or `debug`) |
+| `run` without a configuration, `listRunConfigurations` | `listLaunchConfigurations` |
+| `listProcesses` | `listLaunches` with `activeOnly=true` |
+| `enableBreakpoint`, `disableBreakpoint` | `setBreakpointEnabled`, with `enabled` |
+| `stepInto`, `stepOver`, `stepReturn` | `step`, with `kind` (`into`, `over` or `return`) |
+| `fileSearch`, `fileSearchRegExp` | `searchText`, with `text` and `regex` |
+| `runAllTests`, `runPackageTests`, `runClassTests`, `runTestMethod` | `runTests`, with `packageName`, `className` and `methodName` |
+| `organizeImportsInPackage` | `organizeImports`, with `packageName` |
+| `refactorRenameJavaType`, `refactorMoveJavaType` | `refactorRenameType`, `refactorMoveType` |
+
+### Added
+
+- Clients that ask for progress are told every five seconds that a long tool call is still running.
+- Each server now describes itself and gives the agent its usage rules when it connects.
+- A comparison of an agent with and without the plugin, in `evals/`.
+
 ### Changed
 
+- MCP Java SDK 2.2.1, Tomcat 10.1.63 and Jackson 2.21.9. The SDK no longer accepts the 2024-11-05 protocol version over streamable HTTP.
+- The servers no longer announce prompts and resources, which they never provided.
 - A tool that times out is now cancelled, along with the Eclipse operation it started, and tool threads are bounded.
-- Java refactorings and the staged Git diff are computed outside the UI thread, so Eclipse stays responsive.
+- Java refactorings are computed outside the UI thread, so Eclipse stays responsive.
 - Workspace searches are bounded and can be cancelled.
+- EGit is no longer required.
 - New README, with the reference material moved to `docs/`. The preference page is now named "EclipseCtl MCP".
+
+### Security
+
+- Requests sent by a web page that is not on this computer are refused (HTTP 403), even with a valid token.
 
 ### Fixed
 
+- Problems reported by the Java compiler are no longer counted twice.
+- Debug launches refuse an ambiguous configuration name, as run launches do.
+- `findReferences` returns only the uses of the method or field given by a qualified name, without its overloads and homonyms, and accepts parameter types: `com.example.User.setName(String)`. Qualified parameter types select one overload (`java.sql.Date` is not `java.util.Date`), and a method given with its parameter types may be inherited.
+- Tools no longer fail with "this web application instance has been stopped already" just after the HTTP server is restarted.
+- `getProblems` no longer reads a file of another project than `projectName`.
+- Reference searches name the class and member of matches in libraries, instead of "Line ?", and mark uncertain matches.
 - Tool contracts match their implementations, and business errors set `isError=true`.
 
 ## 1.0.4 - 2026-12-13

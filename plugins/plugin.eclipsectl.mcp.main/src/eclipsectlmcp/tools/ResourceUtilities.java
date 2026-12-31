@@ -76,19 +76,19 @@ public class ResourceUtilities
                     path = path.substring(projectName.length() + 2);
                 }
                 while (path.startsWith("/")) path = path.substring(1);
-                IFile file = project.getFile(path);
-                if (file.exists()) return file;
+                IFile file = fileIn(project, path);
+                if (file != null) return file;
             }
         }
 
         // Strategy 2: Extract project from workspace absolute path (/projectName/...)
         if (normalizedPath.startsWith("/")) {
             String[] parts = normalizedPath.substring(1).split("/", 2);
-            if (parts.length > 1 && !parts[0].isEmpty()) {
+            if (parts.length > 1 && isProjectName(parts[0])) {
                 IProject project = root.getProject(parts[0]);
                 if (project.exists() && project.isOpen()) {
-                    IFile file = project.getFile(parts[1]);
-                    if (file.exists()) return file;
+                    IFile file = fileIn(project, parts[1]);
+                    if (file != null) return file;
                 }
             }
         }
@@ -111,16 +111,16 @@ public class ResourceUtilities
             // 4a: Try path as-is in each project
             for (IProject project : root.getProjects()) {
                 if (!project.isOpen()) continue;
-                IFile file = project.getFile(stripped);
-                if (file.exists()) return file;
+                IFile file = fileIn(project, stripped);
+                if (file != null) return file;
             }
             // 4b: First segment may be a project name (e.g. "HelloWorld/src/Main.java")
             String[] parts = stripped.split("/", 2);
-            if (parts.length == 2 && !parts[0].isEmpty()) {
+            if (parts.length == 2 && isProjectName(parts[0])) {
                 IProject project = root.getProject(parts[0]);
                 if (project.exists() && project.isOpen()) {
-                    IFile file = project.getFile(parts[1]);
-                    if (file.exists()) return file;
+                    IFile file = fileIn(project, parts[1]);
+                    if (file != null) return file;
                 }
             }
         }
@@ -147,6 +147,18 @@ public class ResourceUtilities
         }
 
         return null;
+    }
+
+    /** Whether a path segment can name a project: {@code getProject} throws for others, such as "..". */
+    private static boolean isProjectName(String segment) {
+        return org.eclipse.core.runtime.Path.ROOT.append(segment).segmentCount() == 1;
+    }
+
+    /** The existing file at this path, or {@code null}; {@code getFile} throws for the path of the project itself. */
+    private static IFile fileIn(IProject project, String path) {
+        if (project.getFullPath().append(path).segmentCount() < 2) return null;
+        IFile file = project.getFile(path);
+        return file.exists() ? file : null;
     }
 
     /**

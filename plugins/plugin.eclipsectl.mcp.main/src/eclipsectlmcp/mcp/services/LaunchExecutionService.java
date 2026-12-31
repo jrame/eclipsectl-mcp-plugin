@@ -29,18 +29,31 @@ public class LaunchExecutionService {
 	@Inject
 	private ILog logger;
 
-	public String listLaunches(Integer limit) {
+	/**
+	 * Lists recent executions, newest first.
+	 *
+	 * @param limit Maximum number of launches (default 20)
+	 * @param activeOnly If true, lists only the launches that are still running
+	 */
+	public String listLaunches(Integer limit, boolean activeOnly) {
 		try {
 			return uiSync.syncCall(() -> {
-				List<ILaunch> launches = launches().stream().limit(limit == null ? 20 : Math.max(1, limit)).toList();
+				List<ILaunch> launches = launches().stream()
+						.filter(launch -> !activeOnly || !launch.isTerminated())
+						.limit(limit == null ? 20 : Math.max(1, limit)).toList();
 				if (launches.isEmpty()) {
-					return "No launch executions found.";
+					return activeOnly ? "No active launches found." : "No launch executions found.";
 				}
-				StringBuilder result = new StringBuilder("Launch executions (").append(launches.size()).append("):\n");
+				StringBuilder result = new StringBuilder(activeOnly ? "Active launches (" : "Launch executions (").append(launches.size()).append("):\n");
 				for (ILaunch launch : launches) {
 					result.append("- ").append(LaunchHistory.id(launch)).append(" - ")
 							.append(LaunchHistory.name(launch)).append(" [").append(launch.getLaunchMode())
 							.append(", ").append(status(launch)).append("]\n");
+					if (!launch.isTerminated()) {
+						for (IProcess process : launch.getProcesses()) {
+							result.append("    ").append(process.getLabel()).append(" [").append(processStatus(process)).append("]\n");
+						}
+					}
 				}
 				return result.toString();
 			});

@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Timeout;
 
 import eclipsectlmcp.Activator;
 import eclipsectlmcp.mcp.McpServerFactory;
+import eclipsectlmcp.mcp.http.HttpMcpServletConfiguration;
 import eclipsectlmcp.mcp.annotations.McpServer;
 import eclipsectlmcp.mcp.annotations.Tool;
 import eclipsectlmcp.mcp.annotations.ToolParam;
@@ -21,8 +22,6 @@ import eclipsectlmcp.mcp.servers.EclipseIntegrationsMcpServer;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapperSupplier;
-import io.modelcontextprotocol.server.transport.HttpServletStreamableServerTransportProvider;
 import io.modelcontextprotocol.spec.McpSchema;
 
 @Timeout(30)
@@ -43,8 +42,8 @@ public class TypedToolHttpTest
     {
         withClient(new TypedTools(), "/mcp/typed", client -> {
             var schema = client.listTools().tools().getFirst().inputSchema();
-            assertEquals("integer", ((Map<?, ?>) schema.properties().get("line")).get("type"));
-            assertEquals("boolean", ((Map<?, ?>) schema.properties().get("enabled")).get("type"));
+            assertEquals("integer", ((Map<?, ?>) ((Map<?, ?>) schema.get("properties")).get("line")).get("type"));
+            assertEquals("boolean", ((Map<?, ?>) ((Map<?, ?>) schema.get("properties")).get("enabled")).get("type"));
             for (var args : java.util.List.of(Map.<String, Object>of("line", 7, "limit", 10, "enabled", false),
                     Map.<String, Object>of("line", "7", "limit", "10", "enabled", "false"))) {
                 var result = call(client, "inspect", args);
@@ -80,7 +79,7 @@ public class TypedToolHttpTest
             assertEquals(new McpSchema.ToolAnnotations("search", true, false, true, false, null), tools.get("search").annotations());
             assertEquals("Launch", tools.get("launch").title());
             assertEquals(new McpSchema.ToolAnnotations("Launch", false, false, false, true, null), tools.get("launch").annotations());
-            var patterns = (Map<?, ?>) tools.get("search").inputSchema().properties().get("patterns");
+            var patterns = (Map<?, ?>) ((Map<?, ?>) tools.get("search").inputSchema().get("properties")).get("patterns");
             assertEquals(java.util.List.of("string", "array"), patterns.get("type"));
             assertEquals(Map.of("type", "string"), patterns.get("items"));
             assertEquals("String: *.java", text(call(client, "search", Map.of("patterns", "*.java"))));
@@ -154,23 +153,27 @@ public class TypedToolHttpTest
     }
 
     static void withClient(Object tools, String endpoint, Consumer<McpSyncClient> assertions) throws Exception {
+        withClient(new McpServerFactory(), tools, endpoint, progress -> { }, assertions);
+    }
+
+    /** Also used by tests of other packages, with their own factory and progress listener. */
+    public static void withClient(McpServerFactory factory, Object tools, String endpoint,
+            Consumer<McpSchema.ProgressNotification> progress, Consumer<McpSyncClient> assertions) throws Exception {
         var temp = Files.createTempDirectory("eclipsectl-typed-http-");
         var tomcat = new Tomcat();
         tomcat.setBaseDir(temp.toString());
         tomcat.setPort(0);
         tomcat.getConnector().setProperty("address", "127.0.0.1");
         var context = tomcat.addContext("", temp.toString());
-        var provider = HttpServletStreamableServerTransportProvider.builder()
-                .jsonMapper(new JacksonMcpJsonMapperSupplier().get())
-                .mcpEndpoint(endpoint).build();
-        var server = new McpServerFactory().createSyncServer(tools, provider);
+        var provider = HttpMcpServletConfiguration.createTransport(endpoint.substring("/mcp/".length()));
+        var server = factory.createSyncServer(tools, provider);
         Tomcat.addServlet(context, "mcp", provider);
         context.addServletMappingDecoded(endpoint, "mcp");
         try {
             tomcat.start();
             var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + tomcat.getConnector().getLocalPort())
                     .endpoint(endpoint).build();
-            var client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).build();
+            var client = McpClient.sync(transport).requestTimeout(Duration.ofSeconds(10)).progressConsumer(progress).build();
             try {
                 client.initialize();
                 assertions.accept(client);

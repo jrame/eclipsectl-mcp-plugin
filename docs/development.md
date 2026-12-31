@@ -42,8 +42,12 @@ The bootstrap downloads the explicitly versioned published libraries listed in
 The reactor compiles both bundles, runs the entire JUnit 5 PDE suite, and builds
 the feature and p2 update site in `repository/target/repository/`.
 Install this directory with Eclipse **Help > Install New Software > Add > Local**.
-The target is the dated Eclipse 2025-09 repository. Supported build and test
-platforms are Windows x86_64 and Linux GTK x86_64; other platforms are unverified.
+The default target is the dated Eclipse 2025-09 repository, the oldest supported
+release. To test against another one, add for example
+`-Declipse.release=2026-12/202612091000`. Releases that need Java 25 also need
+that JDK, `-Declipse.checkJava=false`, `"-Dbuild.java.versions=[25,26)"` and the
+`MAVEN_OPTS` of the workflow. CI also runs the suite on Windows, on
+macOS and with a recent Eclipse; see the `compatibility` job of the workflow.
 
 The build uses source and fixed dependency versions; it does not use precompiled
 `bin/`, `site/plugins/`, or an existing Eclipse installation.
@@ -67,6 +71,15 @@ and main pushes. Publishing waits for success and uploads the generated p2
 repository and static homepage. Pull requests have read-only repository
 permission and cannot publish Pages.
 
+## Updating the embedded libraries
+
+Dependabot proposes updates of `build/dependencies/pom.xml` every month. CI fails on such a
+pull request until the bundle lists are regenerated on its branch:
+
+```bash
+java scripts/SyncDependencyClasspath.java
+```
+
 ## Tool catalogue
 
 Regenerate or verify documentation using JDK 21 from the repository root:
@@ -86,7 +99,8 @@ The generator rejects schema types that disagree with Java parameters and export
 Releases are created by pushing a `v*` tag; do not create the GitHub release by hand.
 
 1. Bump the version everywhere (`X.Y.Z-SNAPSHOT` in every `pom.xml`, `X.Y.Z.qualifier`
-   in `feature.xml`, the three `MANIFEST.MF` files and `site/site.xml`) and commit it.
+   in `feature.xml`, the three `MANIFEST.MF` files and `site/site.xml`), rename the
+   "Unreleased" section of `CHANGELOG.md` to the version and its date, and commit it.
 2. Tag that commit and push it:
    ```bash
    git tag vX.Y.Z

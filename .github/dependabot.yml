@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # Embedded libraries. After merging an update, run: java scripts/SyncDependencyClasspath.java
+  - package-ecosystem: maven
+    directory: /build/dependencies
+    schedule:
+      interval: monthly
+    groups:
+      mcp-sdk:
+        patterns: ['io.modelcontextprotocol.sdk:*', 'io.projectreactor:*', 'com.networknt:*', 'com.ethlo.time:*']
+      jackson:
+        patterns: ['com.fasterxml.jackson*', 'org.yaml:*']
+      tomcat:
+        patterns: ['org.apache.tomcat*']
+      flexmark:
+        patterns: ['com.vladsch.flexmark:*', 'org.jsoup:*']
+  - package-ecosystem: maven
+    directory: /
+    schedule:
+      interval: monthly
+    ignore:
+      # A major Tycho upgrade can change the build requirements: do it by hand.
+      - dependency-name: 'org.eclipse.tycho:*'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

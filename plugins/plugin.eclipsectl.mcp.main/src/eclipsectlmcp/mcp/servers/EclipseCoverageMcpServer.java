@@ -19,7 +19,7 @@ import eclipsectlmcp.mcp.services.CoverageService;
 @McpServer(
 	name = "eclipse-coverage",
 	version = "1.0.0",
-	description = "Eclipse code coverage tools using EclEmma for test coverage analysis"
+	description = "Test coverage with EclEmma, which must be installed in Eclipse: run tests with coverage, then read the results by project or class."
 )
 public class EclipseCoverageMcpServer {
 

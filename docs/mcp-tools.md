@@ -2,7 +2,7 @@
 
 # MCP tool catalogue
 
-103 tools across 7 builtin servers.
+90 tools across 7 builtin servers.
 
 Generated from `McpServerBuiltins`, `@McpServer`, `@Tool`, and `@ToolParam` with JDK 21, without Eclipse.
 Schema types and required flags below are the annotation values, including defaults. Java types are shown separately.
@@ -12,10 +12,10 @@ Read-only tools are always advertised as non-destructive and idempotent.
 
 | Server | Version | Tools | Description |
 | --- | --- | ---: | --- |
-| [eclipse](mcp-tools/eclipse.md) | 1.0.0 | 13 |  |
-| [eclipse-codegen](mcp-tools/eclipse-codegen.md) | 1.0.0 | 3 |  |
-| [eclipse-coverage](mcp-tools/eclipse-coverage.md) | 1.0.0 | 3 | Eclipse code coverage tools using EclEmma for test coverage analysis |
-| [eclipse-debug](mcp-tools/eclipse-debug.md) | 1.0.0 | 26 | Eclipse debugging tools for breakpoint management, debug session control, and runtime inspection |
-| [eclipse-ide](mcp-tools/eclipse-ide.md) | 1.0.0 | 34 |  |
-| [eclipse-refactor](mcp-tools/eclipse-refactor.md) | 1.0.0 | 16 |  |
-| [eclipse-source](mcp-tools/eclipse-source.md) | 1.0.0 | 8 |  |
+| [eclipse](mcp-tools/eclipse.md) | 1.0.0 | 11 | Java navigation (types, references, implementations, hierarchies), compilation errors and other Eclipse problems, Quick Fixes, file refresh and editor navigation. |
+| [eclipse-codegen](mcp-tools/eclipse-codegen.md) | 1.0.0 | 3 | Generates Java members with Eclipse: getters and setters, toString/equals/hashCode, and overrides of inherited methods. |
+| [eclipse-coverage](mcp-tools/eclipse-coverage.md) | 1.0.0 | 3 | Test coverage with EclEmma, which must be installed in Eclipse: run tests with coverage, then read the results by project or class. |
+| [eclipse-debug](mcp-tools/eclipse-debug.md) | 1.0.0 | 22 | Launch configurations (run or debug) and their output, and the Eclipse debugger: breakpoints, stepping, threads, stack traces, variables and expression evaluation. |
+| [eclipse-ide](mcp-tools/eclipse-ide.md) | 1.0.0 | 28 | Main Eclipse server: explore the workspace and Java sources (including libraries), search text and files, build, and run tests and Maven. |
+| [eclipse-refactor](mcp-tools/eclipse-refactor.md) | 1.0.0 | 16 | Eclipse refactorings that update every reference: rename, move, extract, inline and change signature. Where the preview parameter exists, preview=true returns the exact changes, which refactorApplyPreview then applies. |
+| [eclipse-source](mcp-tools/eclipse-source.md) | 1.0.0 | 7 | Safe edits of Java files by class member. Call readJava first; each write checks that the file has not changed since, organizes the imports and returns the diff and any compilation errors. |

@@ -6,6 +6,8 @@
 
 Version: 1.0.0. Tools: 3.
 
+Generates Java members with Eclipse: getters and setters, toString/equals/hashCode, and overrides of inherited methods.
+
 ## generateGettersSetters
 
 Generate getter and/or setter methods for fields in a Java class. This is one of the most frequent boilerplate code generation operations. The tool will automatically detect field types, generate appropriate method signatures, and avoid creating duplicate methods.

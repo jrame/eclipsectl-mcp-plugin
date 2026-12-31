@@ -22,6 +22,7 @@ import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IMember;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IPackageFragmentRoot;
 import org.eclipse.jdt.core.ISourceRange;
@@ -36,8 +37,6 @@ import org.eclipse.jdt.core.search.SearchEngine;
 import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.core.search.TypeNameMatch;
 import org.eclipse.jdt.core.search.TypeNameMatchRequestor;
-import org.eclipse.jdt.internal.corext.callhierarchy.CallHierarchy;
-import org.eclipse.jdt.internal.corext.callhierarchy.MethodWrapper;
 import org.eclipse.jface.text.BadLocationException;
 import org.eclipse.jface.text.Document;
 import org.eclipse.jface.text.IDocument;
@@ -123,55 +122,6 @@ public class EclipseSearchService {
 	    return full[0];
 	}
 
-	/**
-     * Retrieves the call hierarchy for a specified method.
-     * 
-     * @param fullyQualifiedClassName The fully qualified name of the class containing the method
-     * @param methodName The name of the method to analyze
-     * @param methodSignature The signature of the method (optional)
-     * @param maxDepth Maximum depth of the call hierarchy to retrieve
-     * @return A formatted string containing the call hierarchy
-     */
-    public static String callHierarchy(String fullyQualifiedClassName, 
-                                  String methodName, 
-                                  String methodSignature)
-    {
-        int maxDepth = 1;
-        try {
-            IType type = findType(fullyQualifiedClassName);
-            if (type == null) {
-                return ToolExecution.error("Error: Type not found: " + fullyQualifiedClassName);
-            }
-            IMethod targetMethod = JavaMethodLookup.find(type, methodName, methodSignature);
-            if (targetMethod == null) {
-                return ToolExecution.error("Error: Method not found: " + fullyQualifiedClassName + "." + methodName
-                        + (methodSignature == null || methodSignature.isBlank() ? "" : " with parameters (" + methodSignature + ")"));
-            }
-            
-            List<String> results = new ArrayList<>();
-            
-            results.add(formatMethodInfo(targetMethod, 0));
-            
-            CallHierarchy callHierarchy = CallHierarchy.getDefault();
-            
-            results.add("Caller Hierarchy:");
-            MethodWrapper[] callerRoots = callHierarchy.getCallerRoots(new IMethod[] {targetMethod});
-            collectCallers(callerRoots, 0, maxDepth, results);
-            
-            results.add("Callee Hierarchy:");
-            MethodWrapper[] calleeRoots = callHierarchy.getCalleeRoots(new IMethod[] {targetMethod});
-            collectCallees(calleeRoots, 0, maxDepth, results);
-            
-            return results.isEmpty() ? "No references found" : String.join("\n", results);
-            
-        } catch (IllegalArgumentException e) {
-            return ToolExecution.error(e.getMessage());
-        } catch (Exception e) {
-            logger.error(e.getMessage(), e);
-            return ToolExecution.error("Error: " + e.getMessage());
-        }
-    }
-    
 	private static IJavaProject[] getAvailableJavaProjects() {
         try {
             IWorkspaceRoot root = ResourcesPlugin.getWorkspace().getRoot();
@@ -203,43 +153,7 @@ public class EclipseSearchService {
         return null;
     }
 
-	private static void collectCallers(MethodWrapper[] wrappers, int currentDepth, int maxDepth, List<String> results) {
-        if (wrappers == null) return;
-        
-		for (MethodWrapper wrapper : wrappers) {
-			if (wrapper.getMember() instanceof IMethod method) {
-				if (currentDepth > 0) {
-					String info = formatMethodInfo(method, currentDepth);
-					results.add(info);
-				}
-				if (currentDepth < maxDepth) {
-					// R�cursion pour les niveaux suivants
-					MethodWrapper[] callers = wrapper.getCalls(ToolExecution.monitor());
-					collectCallers(callers, currentDepth + 1, maxDepth, results);
-				}
-			}
-		}
-	}
-
-    private static void collectCallees(MethodWrapper[] wrappers, int currentDepth, int maxDepth, List<String> results) {
-        if (wrappers == null) return;
-        
-        for (MethodWrapper wrapper : wrappers) {
-            if (wrapper.getMember() instanceof IMethod method){
-            	if (currentDepth > 0) {
-					String info = formatMethodInfo(method, currentDepth);
-					results.add(info);
-				}
-            	if (currentDepth < maxDepth) {
-	                // R�cursion pour les niveaux suivants
-	                MethodWrapper[] callees = wrapper.getCalls(ToolExecution.monitor());
-	                collectCallees(callees, currentDepth + 1, maxDepth, results);
-            	}
-            }
-        }
-    }
-
-    private static String formatMethodInfo(IMethod method, int depth) {
+    static String formatMethodInfo(IMethod method, int depth) {
         try {
             String indent = "  ".repeat(depth);
             String className = method.getDeclaringType().getFullyQualifiedName();
@@ -269,7 +183,7 @@ public class EclipseSearchService {
                     }
                     
                 } catch (BadLocationException | JavaModelException e) {
-                    e.printStackTrace();
+                    logger.warn("Cannot locate " + methodName + " in its source", e);
                 }
             }
             
@@ -331,6 +245,7 @@ public class EclipseSearchService {
                     ? (hasProject ? "project" : "workspace") : scope.strip().toLowerCase(Locale.ROOT);
             IJavaSearchScope searchScope;
             String scopeLabel;
+            IJavaProject[] projects = getAvailableJavaProjects();
             if (effectiveScope.equals("workspace")) {
                 searchScope = SearchEngine.createWorkspaceScope();
                 scopeLabel = "Workspace";
@@ -342,14 +257,25 @@ public class EclipseSearchService {
                 if (project == null) {
                     return ToolExecution.error("Error: Java project '" + projectName + "' not found or closed.");
                 }
-                searchScope = SearchEngine.createJavaSearchScope(new IJavaElement[] { project });
+                projects = new IJavaProject[] { project };
+                searchScope = SearchEngine.createJavaSearchScope(projects);
                 scopeLabel = "Project " + project.getElementName();
             } else {
                 return ToolExecution.error("Error: Unknown scope '" + scope + "'. Use 'project' or 'workspace'.");
             }
 
-            SearchPattern pattern = SearchPattern.createPattern(elementName.strip(), searchFor,
-                    IJavaSearchConstants.REFERENCES, SearchPattern.R_EXACT_MATCH);
+            boolean method = searchFor == IJavaSearchConstants.METHOD;
+            ReferenceTarget target = null;
+            if (method || searchFor == IJavaSearchConstants.FIELD) {
+                try {
+                    target = ReferenceTarget.resolve(projects, elementName.strip(), method);
+                } catch (IllegalArgumentException e) {
+                    return ToolExecution.error(e.getMessage());
+                }
+            }
+            SearchPattern pattern = target != null ? target.references()
+                    : SearchPattern.createPattern(elementName.strip(), searchFor,
+                            IJavaSearchConstants.REFERENCES, SearchPattern.R_EXACT_MATCH);
             if (pattern == null) {
                 return ToolExecution.error("Error: Could not create search pattern for element: " + elementName);
             }
@@ -365,6 +291,9 @@ public class EclipseSearchService {
                 }
             }
 
+            // JDT cannot resolve calls inside libraries and offers their homonyms as possible matches, such as the
+            // compute methods of the JDK. They cannot be uses of an element declared in the workspace.
+            boolean inWorkspace = target != null && target.members().stream().noneMatch(IMember::isBinary);
             // Collect results
             List<ReferenceMatch> matches = new ArrayList<>();
             // One document per file: building it per match made large files quadratic.
@@ -381,7 +310,7 @@ public class EclipseSearchService {
                     }
                     try {
                         ReferenceMatch ref = createReferenceMatch(match, documents);
-                        if (ref != null) {
+                        if (ref != null && !(inWorkspace && ref.possible && ref.libraryMember != null)) {
                             matches.add(ref);
                         }
                     } catch (Exception e) {
@@ -401,7 +330,15 @@ public class EclipseSearchService {
                 ToolExecution.checkCancelled();
             }
 
-            return formatReferencesOutput(elementType, elementName, scopeLabel, matches, truncated[0]);
+            String label = elementName;
+            if (target != null && target.overloads() > 1) {
+                label += " (" + target.overloads() + " overloads; add the parameter types, e.g. "
+                        + JavaMethodLookup.describe((IMethod) target.members().get(0)) + ", to select one)";
+            }
+            if (target != null && !target.inheritedFrom().isEmpty()) {
+                label += " (inherited from " + String.join(", ", target.inheritedFrom()) + ", so calls through that type count too)";
+            }
+            return formatReferencesOutput(elementType, label, scopeLabel, matches, truncated[0]);
 
         } catch (Exception e) {
             logger.error("Error finding references", e);
@@ -463,6 +400,13 @@ public class EclipseSearchService {
                     // Ignore if context extraction fails
                 }
             }
+            if (ref.context == null && match.getElement() instanceof IMember member && member.isBinary()) {
+                // The resource of a library match is only the project that uses the library.
+                ref.resource = "Library " + member.getAncestor(IJavaElement.PACKAGE_FRAGMENT_ROOT).getElementName();
+                ref.libraryMember = member instanceof IType type ? type.getFullyQualifiedName('.')
+                        : member.getDeclaringType().getFullyQualifiedName('.') + "." + member.getElementName();
+            }
+            ref.possible = match.getAccuracy() == org.eclipse.jdt.core.search.SearchMatch.A_INACCURATE;
 
             return ref;
         } catch (Exception e) {
@@ -515,8 +459,15 @@ public class EclipseSearchService {
             result.append("):\n");
 
             for (ReferenceMatch match : fileMatches) {
-                result.append("  Line ").append(match.lineNumber > 0 ? String.valueOf(match.lineNumber) : "?").append(": ");
-                result.append(match.context != null ? match.context : "(context unavailable)");
+                if (match.libraryMember != null) {
+                    result.append("  In ").append(match.libraryMember);
+                } else {
+                    result.append("  Line ").append(match.lineNumber > 0 ? String.valueOf(match.lineNumber) : "?").append(": ");
+                    result.append(match.context != null ? match.context : "(context unavailable)");
+                }
+                if (match.possible) {
+                    result.append(" [possible match]");
+                }
                 result.append("\n");
             }
 
@@ -681,5 +632,9 @@ public class EclipseSearchService {
         int length;
         int lineNumber;
         String context;
+        /** Class and member containing a match in a library, which has no source line. */
+        String libraryMember;
+        /** JDT could not resolve the reference completely. */
+        boolean possible;
     }
 }

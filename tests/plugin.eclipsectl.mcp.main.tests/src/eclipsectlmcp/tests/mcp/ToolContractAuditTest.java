@@ -31,7 +31,7 @@ public class ToolContractAuditTest
             "\\b(?:list|get|run|find|apply|create|delete|set|add|remove|open|step|evaluate|launch|stop|terminate|resume|select)[A-Z]\\w*\\b");
 
     /** Java method names quoted as examples of element names, not tool names. */
-    private static final Set<String> JAVA_EXAMPLES = Set.of("getName", "getData");
+    private static final Set<String> JAVA_EXAMPLES = Set.of("getName", "setName", "getData");
 
     @Test
     public void numericParametersAreDeclaredAsIntegers() {
@@ -92,7 +92,7 @@ public class ToolContractAuditTest
                 if (method.isAnnotationPresent(Tool.class)) methods.add(method);
             }
         }
-        assertEquals(103, methods.size(), "builtin tool count");
+        assertEquals(90, methods.size(), "builtin tool count");
         return methods;
     }
 

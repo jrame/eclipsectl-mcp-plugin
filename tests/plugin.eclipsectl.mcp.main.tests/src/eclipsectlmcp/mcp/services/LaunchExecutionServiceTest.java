@@ -102,6 +102,10 @@ public class LaunchExecutionServiceTest {
 			String secondId = LaunchHistory.id(second);
 			awaitOutput(service, firstId, "Console: ");
 			awaitOutput(service, secondId, "Console: ");
+			String active = service.listLaunches(null, true);
+			assertTrue(active.startsWith("Active launches ("), active);
+			assertTrue(active.contains("- " + firstId + " - Same console configuration [run, RUNNING]\n    same process name [running]\n"), active);
+			assertTrue(active.contains(secondId), active);
 			PlatformUI.getWorkbench().getDisplay().syncExec(() -> {
 				((TextConsole) DebugUITools.getConsole(firstRuntime)).getDocument().set("output-from-first\n");
 				((TextConsole) DebugUITools.getConsole(secondRuntime)).getDocument().set("output-from-second\n");
@@ -114,12 +118,19 @@ public class LaunchExecutionServiceTest {
 			secondProcess.getOutputStream().close();
 			assertTrue(firstProcess.waitFor(10, TimeUnit.SECONDS));
 			assertTrue(secondProcess.waitFor(10, TimeUnit.SECONDS));
+			// Eclipse notices the end of a process in its own thread, a little later.
+			long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+			while (!(first.isTerminated() && second.isTerminated()) && System.nanoTime() < deadline) {
+				Thread.sleep(20);
+			}
 
 			Files.writeString(log, "output-from-first-log\n");
 			first.setAttribute(LaunchHistory.LOG_PATH, log.toString());
 			manager.removeLaunch(first);
 			assertTrue(awaitOutput(service, firstId, "output-from-first-log").contains("Log: " + log));
 			assertTrue(service.getLaunchStatus(secondId).contains("terminated, exit: 0"));
+			assertFalse(service.listLaunches(null, true).contains(secondId), "a terminated launch is not active");
+			assertTrue(service.listLaunches(null, false).contains(secondId + " - Same console configuration [run, TERMINATED]"));
 		} finally {
 			if (firstProcess != null) {
 				firstProcess.destroyForcibly();

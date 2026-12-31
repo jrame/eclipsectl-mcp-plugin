@@ -104,7 +104,7 @@ public class RefactoringService extends CodeEditingServiceBase
         }
     }
 
-    public String refactorRenameJavaType(String projectName, String filePath, String newTypeName)
+    public String refactorRenameType(String projectName, String filePath, String newTypeName)
     {
         Objects.requireNonNull(filePath);
         Objects.requireNonNull(newTypeName);
@@ -236,7 +236,7 @@ public class RefactoringService extends CodeEditingServiceBase
         }
     }
 
-    public String refactorMoveJavaType(String projectName, String filePath, String targetPackage)
+    public String refactorMoveType(String projectName, String filePath, String targetPackage)
     {
         Objects.requireNonNull(filePath);
         Objects.requireNonNull(targetPackage);
@@ -683,7 +683,7 @@ public class RefactoringService extends CodeEditingServiceBase
 
             if (sourceResource instanceof IFile && sourcePath.endsWith(".java"))
             {
-                logger.warn("Moving Java file without refactoring - references will not be updated. Consider using refactorMoveJavaType instead.");
+                logger.warn("Moving Java file without refactoring - references will not be updated. Consider using refactorMoveType instead.");
             }
 
             IFolder targetFolder = project.getFolder(normalizedTarget);

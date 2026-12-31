@@ -91,7 +91,7 @@ public class LaunchConfigurationService {
 				ILaunchConfiguration config = findConfiguration(configName);
 				if (config == null) {
 					return ToolExecution.error("Error: Launch configuration '" + safe(configName) + "' not found. "
-							+ "Use listRunConfigurations to see available configurations.");
+							+ "Use listLaunchConfigurations to see available configurations.");
 				}
 				return formatConfiguration(config, Boolean.TRUE.equals(includeEnvironmentValues));
 			});
@@ -239,7 +239,7 @@ public class LaunchConfigurationService {
 		ILaunchConfiguration config = findConfiguration(configName);
 		if (config == null) {
 			return ToolExecution.error("Error: Launch configuration '" + safe(configName) + "' not found. "
-					+ "Use listRunConfigurations to see available configurations.");
+					+ "Use listLaunchConfigurations to see available configurations.");
 		}
 
 		String mode = normalizeChoice(updateMode, UPDATE_MERGE, UPDATE_MERGE, UPDATE_REPLACE);

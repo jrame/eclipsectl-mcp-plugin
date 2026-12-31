@@ -19,7 +19,7 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import jakarta.inject.Inject;
 
 /**
- * Service for managing Eclipse launch configurations and executions.
+ * Service for running Eclipse launch configurations, in run or debug mode.
  * All launches are async by default with file logging.
  * Use waitForCompletion=true to wait for the process to finish.
  */
@@ -27,154 +27,84 @@ import jakarta.inject.Inject;
 public class EclipseRunService {
 
     @Inject
-    private ILog logger;
+    ILog logger;
 
     @Inject
-    private UISynchronizeCallable sync;
+    UISynchronizeCallable sync;
 
     @Inject
-    private LaunchLogService launchLogService;
+    LaunchLogService launchLogService;
 
     /**
-     * Runs a launch configuration or lists all available configurations.
+     * Runs or debugs a launch configuration.
      *
-     * @param configuration Name of the configuration to run. If empty or null,
-     *                     returns all configuration names.
+     * @param configName Exact, case-insensitive or unique partial name of the configuration
+     * @param mode "run" (default) or "debug"
      * @param waitForCompletion If true, waits for the process to terminate (max 120s)
-     * @return Launch status with log path, or list of configuration names
+     * @return Launch status with log path
      */
-    public String run(String configuration, boolean waitForCompletion) {
-        if (configuration == null || configuration.trim().isEmpty()) {
-            return listAllConfigurations();
+    public String runConfiguration(String configName, String mode, boolean waitForCompletion) {
+        String launchMode = mode == null || mode.isBlank() ? ILaunchManager.RUN_MODE : mode.strip().toLowerCase(Locale.ROOT);
+        if (!launchMode.equals(ILaunchManager.RUN_MODE) && !launchMode.equals(ILaunchManager.DEBUG_MODE)) {
+            return ToolExecution.error("Error: Unknown mode '" + mode.strip() + "'. Use 'run' or 'debug'"
+                    + " (coverage: runCoverage of the eclipse-coverage server).");
         }
-        return executeLaunchConfiguration(configuration.trim(), waitForCompletion);
-    }
-
-    /**
-     * Lists all available launch configurations in the workspace.
-     */
-    private String listAllConfigurations() {
-        try {
-            ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-            List<ILaunchConfiguration> configurations =
-                    TemporaryLaunchConfigurations.visible(launchManager.getLaunchConfigurations());
-
-            if (configurations.isEmpty()) {
-                return "No launch configurations found in the workspace.";
-            }
-
-            List<String> javaConfigurations = new ArrayList<>();
-            List<String> testConfigurations = new ArrayList<>();
-            List<String> otherConfigurations = new ArrayList<>();
-
-            for (ILaunchConfiguration config : configurations) {
-                String name = config.getName();
-                String typeName = config.getType().getName();
-
-                if (typeName.contains("Java Application")) {
-                    javaConfigurations.add("  " + name);
-                } else if (typeName.contains("JUnit")) {
-                    testConfigurations.add("  " + name);
-                } else {
-                    otherConfigurations.add("  " + name + " (" + typeName + ")");
-                }
-            }
-
-            StringBuilder result = new StringBuilder();
-            result.append("Available Launch Configurations:\n");
-
-            if (!javaConfigurations.isEmpty()) {
-                result.append("Java Applications:\n");
-                javaConfigurations.forEach(config -> result.append(config).append("\n"));
-                result.append("\n");
-            }
-
-            if (!testConfigurations.isEmpty()) {
-                result.append("JUnit Tests:\n");
-                testConfigurations.forEach(config -> result.append(config).append("\n"));
-                result.append("\n");
-            }
-
-            if (!otherConfigurations.isEmpty()) {
-                result.append("Other Configurations:\n");
-                otherConfigurations.forEach(config -> result.append(config).append("\n"));
-            }
-
-            return result.toString().trim();
-
-        } catch (CoreException e) {
-            logger.error("Error listing launch configurations", e);
-            return ToolExecution.error("Error listing launch configurations: " + e.getMessage());
+        if (configName == null || configName.isBlank()) {
+            return ToolExecution.error("Error: Configuration name cannot be empty. Use listLaunchConfigurations to see available configurations.");
         }
-    }
-
-    /**
-     * Executes a specific launch configuration by name.
-     */
-    private String executeLaunchConfiguration(String configurationName, boolean waitForCompletion) {
+        String requested = configName.strip();
         try {
-            ILaunchConfiguration config = findLaunchConfiguration(configurationName);
+            ILaunchConfiguration config = findLaunchConfiguration(requested);
             if (config == null) {
-                return ToolExecution.error("Error: Launch configuration '" + configurationName + "' not found.\n" +
-                       "Use run without a configuration to see available configurations.");
+                return ToolExecution.error("Error: Launch configuration '" + requested + "' not found.\n"
+                        + "Use listLaunchConfigurations to see available configurations.");
+            }
+            String name = config.getName();
+            if (!config.supportsMode(launchMode)) {
+                return ToolExecution.error("Error: Launch configuration '" + name + "' does not support " + launchMode + " mode.");
             }
 
-            // Launch in run mode on the UI thread
-            ILaunch[] launchHolder = new ILaunch[1];
-            Exception[] launchFailure = new Exception[1];
-            sync.syncExec(() -> {
-                try {
-                    launchHolder[0] = launchLogService.capture(configurationName, "run",
-                            () -> config.launch(ILaunchManager.RUN_MODE, new NullProgressMonitor()));
-                } catch (Exception e) {
-                    logger.error("Error launching configuration: " + configurationName, e);
-                    launchFailure[0] = e;
-                }
-            });
-
-            ILaunch launch = launchHolder[0];
+            // Launch on the UI thread, but wait outside of it: TestNG connects its result receiver
+            // through UI work queued after the launch.
+            ILaunch launch = sync.syncCall(() -> launchLogService.capture(name, launchMode, () -> launch(config, launchMode)));
             if (launch == null) {
-                return ToolExecution.error("Error: Failed to launch configuration '" + configurationName + "'"
-                        + (launchFailure[0] != null ? ": " + launchFailure[0].getMessage() : "."));
+                return ToolExecution.error("Error: Failed to launch configuration '" + name + "'.");
             }
-
-            // Start file logging
-            String launchIdLine = LaunchHistory.idLine(launch);
-            String logPath = launchLogService.startLogging(launch, configurationName, "run");
-
-            if (waitForCompletion) {
-                LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
-                if (result != null) {
-                    return "Launch '" + configurationName + "' completed (run mode).\n" +
-                           launchIdLine + "Log: " + logPath + "\n" +
-                           "Exit code: " + result.getExitCodeText() + "\n" +
-                           "Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
-                } else {
-                    // The caller asked for the outcome and did not get it: report the wait as failed.
-                    return ToolExecution.error("Error: Launch '" + configurationName + "' timed out after 120s (run mode).\n" +
-                           launchIdLine + "Log: " + logPath + "\n" +
-                           "Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
-                }
-            } else {
-                return "Launch '" + configurationName + "' started (run mode).\n" +
-                       launchIdLine + "Log: " + logPath + "\n" +
-                       "Status: RUNNING\n" +
-                       "Use getLaunchStatus to check completion." + LaunchTestSummary.describe(launch);
+            String title = "Launch '" + name + "' ";
+            String details = " (" + launchMode + " mode)";
+            String log = LaunchHistory.idLine(launch) + "Log: " + launchLogService.startLogging(launch, name, launchMode) + "\n";
+            if (!waitForCompletion) {
+                return title + "started" + details + ".\n" + log + "Status: RUNNING\n"
+                        + (launchMode.equals(ILaunchManager.DEBUG_MODE) ? "Use getDebugStatus to check session status."
+                                : "Use getLaunchStatus to check completion.")
+                        + LaunchTestSummary.describe(launch);
             }
-
+            LaunchLogService.TerminationResult result = launchLogService.waitForTermination(launch, 120_000);
+            if (result == null) {
+                // The caller asked for the outcome and did not get it: report the wait as failed.
+                return ToolExecution.error("Error: " + title + "timed out after 120s" + details + ".\n" + log
+                        + "Status: STILL RUNNING" + LaunchTestSummary.describe(launch));
+            }
+            return title + "completed" + details + ".\n" + log + "Exit code: " + result.getExitCodeText() + "\n"
+                    + "Duration: " + result.getDurationFormatted() + LaunchTestSummary.describe(launch);
         } catch (IllegalArgumentException e) {
             return ToolExecution.error(e.getMessage());
         } catch (Exception e) {
-            logger.error("Error executing launch configuration: " + configurationName, e);
-            return ToolExecution.error("Error executing launch configuration '" + configurationName + "': " + e.getMessage());
+            logger.error("Error executing launch configuration: " + requested, e);
+            return ToolExecution.error("Error executing launch configuration '" + requested + "': " + e.getMessage());
         }
+    }
+
+    /** Overridden by tests. */
+    ILaunch launch(ILaunchConfiguration config, String mode) throws CoreException {
+        return config.launch(mode, new NullProgressMonitor());
     }
 
     /**
      * Finds a launch configuration by exact name, then case-insensitive or partial name.
      * Ambiguous fallback matches are rejected before launching anything.
      */
-    private ILaunchConfiguration findLaunchConfiguration(String configurationName) throws CoreException {
+    ILaunchConfiguration findLaunchConfiguration(String configurationName) throws CoreException {
         ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
         // Temporary test configurations are not offered: they would also make partial names ambiguous.
         return findLaunchConfiguration(configurationName, TemporaryLaunchConfigurations.visible(

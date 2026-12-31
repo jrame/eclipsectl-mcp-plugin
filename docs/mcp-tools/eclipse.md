@@ -4,7 +4,9 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 13.
+Version: 1.0.0. Tools: 11.
+
+Java navigation (types, references, implementations, hierarchies), compilation errors and other Eclipse problems, Quick Fixes, file refresh and editor navigation.
 
 ## applyQuickFix
 
@@ -21,20 +23,6 @@ Input schema type: object.
 | lineNumber | integer | int | Yes | The line number where the problem is located (1-based index) |
 | fixIndex | integer | int | Yes | The index of the Quick Fix to apply at that line (1-based, from getQuickFixes output) |
 
-## call_hierarchy
-
-Use call hierarchy search of Eclipse, return the direct callers and callees of a method. An overloaded method name without methodSignature is reported as an error listing the overloads.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| fullyQualifiedClassName | string | String | Yes | The fully qualified name of the class containing the method |
-| methodName | string | String | Yes | The name of the method to analyze |
-| methodSignature | string | String | No | Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded |
-
 ## findReferences
 
 Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context; the search stops after 1000 references.
@@ -46,10 +34,37 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | elementType | string | String | Yes | The type of element to search for: 'type' (also 'class', 'interface', 'enum'), 'method', 'field', 'package' or 'constructor' |
-| elementName | string | String | Yes | The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or qualified name (e.g., 'com.example.User.getName') |
+| elementName | string | String | Yes | The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or, for an exact result, qualified name (e.g., 'com.example.User.getName'). Add the parameter types to select one overload (e.g., 'com.example.User.setName(String)') |
 | projectName | string | String | No | Optional project to search. When given, only this project is searched unless scope is 'workspace'. |
 | scope | string | String | No | Search scope: 'project' (default when projectName is given, requires it) or 'workspace' (default otherwise) |
 | includeSubtypes | boolean | Boolean | No | For type searches, also include references to the subtypes of the type. Defaults to false. |
+
+## findType
+
+Find workspace and library types whose simple name contains the text or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| name | string | String | Yes | Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with &#42; and ? |
+
+## getCallHierarchy
+
+Returns the callers of a method, over maxDepth levels, and the methods it calls directly, with their locations. An overloaded method name without methodSignature is reported as an error listing the overloads.
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| fullyQualifiedClassName | string | String | Yes | The fully qualified name of the class containing the method |
+| methodName | string | String | Yes | The name of the method to analyze |
+| methodSignature | string | String | No | Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded |
+| maxDepth | integer | Integer | No | Number of caller levels: 1 (default) for the direct callers, at most 10 |
 
 ## getImplementations
 
@@ -64,9 +79,9 @@ Input schema type: object.
 | fullyQualifiedClassName | string | String | Yes | The fully qualified name of the interface or abstract class |
 | methodName | string | String | No | Optional method name to find concrete implementations of a specific method |
 
-## getMarkers
+## getProblems
 
-Get all markers (errors, warnings, infos, tasks) for a specific file or folder
+Get the errors, warnings, infos and tasks that Eclipse reports for a file or folder, a project, or all open projects, errors first, each with its source line. Lists only the errors by default, but always counts every severity. Use it after a build or an edit to check that the code compiles.
 
 Hints: read-only, idempotent.
 
@@ -74,12 +89,15 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project containing the file. Optional if file path is unique or starts with /projectName/. |
-| filePath | string | String | Yes | The path to the file relative to the project root, or absolute path starting with /projectName/ |
+| projectName | string | String | No | Project to check, or the project containing filePath. Omit for all open projects |
+| filePath | string | String | No | File or folder to check, relative to the project root or starting with /projectName/. Omit for the whole project |
+| severity | string | String | No | Severity to list: 'error' (default), 'warning', 'info' (with the tasks) or 'all' |
+| maxResults | integer | Integer | No | Maximum number of problems to list (default: 50, at most 500) |
+| skipUnknownLocation | boolean | Boolean | No | If true, leave out the problems without a line number (default: false) |
 
 ## getQuickFixes
 
-Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Fixes are numbered per line, so a fix is applied with applyQuickFix and the same line number and index. Use this after identifying problems with the 'problems' tool.
+Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. Fixes are numbered per line, so a fix is applied with applyQuickFix and the same line number and index. Use this after identifying problems with getProblems.
 
 Hints: read-only, idempotent.
 
@@ -118,32 +136,6 @@ Input schema type: object.
 | lineNumber | integer | Integer | No | Line number to navigate to (1-based). Optional; values below 1 are ignored and a line past the end of the file selects the last line. |
 | projectName | string | String | No | Project name to help resolve relative paths. Optional. |
 
-## open_type
-
-Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| name | string | String | Yes | Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with &#42; and ? |
-
-## problems
-
-Get the problems of the Eclipse Problems view (compilation errors, warnings, infos) across open projects, errors first.
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| severity | string | String | No | Filter by severity level: 'error' (default), 'warning', 'info' or 'all' |
-| maxResults | integer | Integer | No | Maximum number of problems to return (default: 10, at most 500) |
-| skipUnknownLocation | boolean | Boolean | No | If true, skip problems without a valid file location or line number (default: false) |
-
 ## refresh
 
 Refresh Eclipse files or directories from the file system, including files created, changed or deleted outside Eclipse. A path that exists neither in the workspace nor on disk is reported as an error.
@@ -167,16 +159,3 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | paths | string | String | Yes | Comma-separated list of file paths relative to a project root, or absolute starting with /projectName/ |
-
-## run
-
-Run an Eclipse launch configuration, or list the configurations when none is given. Async by default with file logging. An unknown or ambiguous configuration name is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| configuration | string | String | No | Configuration name (exact, then case-insensitive, then unique partial match); if empty, returns all configuration names |
-| waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120 seconds). Default: false |

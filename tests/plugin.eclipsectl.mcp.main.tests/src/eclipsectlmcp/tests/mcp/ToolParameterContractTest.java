@@ -42,7 +42,7 @@ public class ToolParameterContractTest
                     String name = ToolExecutor.toParamName(parameter);
                     Class<?> javaType = parameter.getType();
                     var annotation = parameter.getAnnotation(ToolParam.class);
-                    var property = (Map<?, ?>) schema.properties().get(name);
+                    var property = (Map<?, ?>) ((Map<?, ?>) schema.get("properties")).get(name);
                     Object advertised = property.get("type");
                     // A union such as "string|array" is advertised as a JSON array of types; exercise its first member.
                     String type = advertised instanceof List<?> union ? (String) union.getFirst() : (String) advertised;
@@ -58,7 +58,7 @@ public class ToolParameterContractTest
                     assertEquals(types.size() == 1 ? types.getFirst() : types, advertised, method + ": " + name);
                     assertEquals(types.contains("array") ? Map.of("type", annotation.items()) : null, property.get("items"),
                             method + ": items of " + name);
-                    assertEquals(annotation.required(), schema.required().contains(name));
+                    assertEquals(annotation.required(), ((List<?>) schema.get("required")).contains(name));
                     assertFalse(javaType.isPrimitive() && !annotation.required(), method + ": optional primitive " + name);
                     Object value = switch (type) {
                         case "integer" -> 7;
@@ -85,7 +85,7 @@ public class ToolParameterContractTest
                 checked++;
             }
         }
-        assertEquals(103, checked);
+        assertEquals(90, checked);
     }
 
     public static class InconsistentTools {

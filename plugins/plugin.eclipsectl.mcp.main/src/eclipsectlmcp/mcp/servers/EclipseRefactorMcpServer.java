@@ -12,7 +12,7 @@ import org.eclipse.jdt.core.IJavaElement;
 import jakarta.inject.Inject;
 
 @Creatable
-@McpServer(name = "eclipse-refactor")
+@McpServer(name = "eclipse-refactor", description = "Eclipse refactorings that update every reference: rename, move, extract, inline and change signature. Where the preview parameter exists, preview=true returns the exact changes, which refactorApplyPreview then applies.")
 public class EclipseRefactorMcpServer 
 {
     @Inject
@@ -45,22 +45,22 @@ public class EclipseRefactorMcpServer
         return codeEditingService.renameFile(projectName, filePath, newFileName);
     }
 
-    @Tool(name="refactorRenameJavaType", description="Renames a Java class/interface/enum using Eclipse's refactoring mechanism. This updates the type name, file name, and ALL references throughout the workspace. Use this instead of renameFile for Java files to ensure all references are updated correctly.", type="object")
-    public String refactorRenameJavaType(
+    @Tool(name="refactorRenameType", description="Renames a Java class/interface/enum using Eclipse's refactoring mechanism. This updates the type name, file name, and ALL references throughout the workspace. Use this instead of renameFile for Java files to ensure all references are updated correctly.", type="object")
+    public String refactorRenameType(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/", required=true) String filePath,
         @ToolParam(name="newTypeName", description="The new name for the Java type (without .java extension, e.g., 'NewClassName')", required=true) String newTypeName)
     {
-        return codeEditingService.refactorRenameJavaType(projectName, filePath, newTypeName);
+        return codeEditingService.refactorRenameType(projectName, filePath, newTypeName);
     }
 
-    @Tool(name="refactorMoveJavaType", description="Moves a Java class/interface/enum to a different package using Eclipse's refactoring mechanism. This updates the package declaration and ALL references throughout the workspace. The target package will be created if it doesn't exist.", type="object")
-    public String refactorMoveJavaType(
+    @Tool(name="refactorMoveType", description="Moves a Java class/interface/enum to a different package using Eclipse's refactoring mechanism. This updates the package declaration and ALL references throughout the workspace. The target package will be created if it doesn't exist.", type="object")
+    public String refactorMoveType(
         @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/", required=true) String filePath,
         @ToolParam(name="targetPackage", description="The fully qualified target package name (e.g., 'com.example.newpackage')", required=true) String targetPackage)
     {
-        return codeEditingService.refactorMoveJavaType(projectName, filePath, targetPackage);
+        return codeEditingService.refactorMoveType(projectName, filePath, targetPackage);
     }
 
     @Tool(name="refactorRenamePackage", description="Renames a Java package using Eclipse's refactoring mechanism. This renames the package directory, updates all package declarations in contained files, and updates ALL references throughout the workspace.", type="object")
@@ -72,7 +72,7 @@ public class EclipseRefactorMcpServer
         return codeEditingService.refactorRenamePackage(projectName, packageName, newPackageName);
     }
 
-    @Tool(name="moveResource", description="Moves a file or folder to a different location within the project. For Java files, prefer using refactorMoveJavaType instead to ensure all references are updated.", type="object")
+    @Tool(name="moveResource", description="Moves a file or folder to a different location within the project. For Java files, prefer using refactorMoveType instead to ensure all references are updated.", type="object")
     public String moveResource(
         @ToolParam(name="projectName", description="The name of the project containing the resource. Optional if source path is unique across projects or starts with /projectName/", required=false) String projectName,
         @ToolParam(name="sourcePath", description="The path to the file or folder relative to the project root, or absolute path starting with /projectName/", required=true) String sourcePath,

@@ -4,9 +4,9 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 26.
+Version: 1.0.0. Tools: 22.
 
-Eclipse debugging tools for breakpoint management, debug session control, and runtime inspection
+Launch configurations (run or debug) and their output, and the Eclipse debugger: breakpoints, stepping, threads, stack traces, variables and expression evaluation.
 
 ## addBreakpoint
 
@@ -44,34 +44,6 @@ Input schema type: object.
 | appendSystemEnvironment | boolean | Boolean | No | Whether configured variables are appended to the native environment. Default: true. |
 | nameConflict | string | String | No | Name collision policy: 'error' (default) or 'generate' to let Eclipse create a unique suffixed name. |
 | type | string | String | No | Launch type: 'java' (default), 'junit4', 'junit5', 'testng', or 'auto'. Auto uses resolved annotations/imports and falls back to a main method. |
-
-## disableBreakpoint
-
-Disable a breakpoint without removing it (keeps condition and hit count)
-
-Hints: non-destructive, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
-| lineNumber | integer | int | Yes | Line number (1-based) |
-| projectName | string | String | No | Optional project name |
-
-## enableBreakpoint
-
-Enable a previously disabled breakpoint
-
-Hints: non-destructive, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
-| lineNumber | integer | int | Yes | Line number (1-based) |
-| projectName | string | String | No | Optional project name |
 
 ## evaluateExpression
 
@@ -119,7 +91,7 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| launchId | string | String | Yes | Launch ID returned by a launch tool, listLaunches, or listProcesses. |
+| launchId | string | String | Yes | Launch ID returned by a launch tool or listLaunches. |
 | maxLines | integer | Integer | No | Maximum recent lines per console or log. Default: 100. |
 
 ## getLaunchStatus
@@ -132,7 +104,7 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| launchId | string | String | Yes | Launch ID returned by a launch tool, listLaunches, or listProcesses. |
+| launchId | string | String | Yes | Launch ID returned by a launch tool or listLaunches. |
 
 ## getStackTrace
 
@@ -170,9 +142,19 @@ Input schema type: object.
 
 No parameters.
 
+## listLaunchConfigurations
+
+List the launch configurations of the workspace with their type and the modes they support (run, debug, coverage)
+
+Hints: read-only, idempotent.
+
+Input schema type: object.
+
+No parameters.
+
 ## listLaunches
 
-List recent active and terminated executions, newest first, with their launch IDs, modes, and states.
+List recent executions (run, debug and coverage), newest first, with their launch IDs, modes and states, and the processes of the running ones.
 
 Hints: read-only, idempotent.
 
@@ -181,26 +163,7 @@ Input schema type: object.
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
 | limit | integer | Integer | No | Maximum number of launches to show. Default: 20. |
-
-## listProcesses
-
-List all active processes (run, debug, coverage modes) with their status, configuration names, and launch IDs
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-No parameters.
-
-## listRunConfigurations
-
-List all available run configurations (launch configurations) in the workspace, including debug, run, and coverage modes
-
-Hints: read-only, idempotent.
-
-Input schema type: object.
-
-No parameters.
+| activeOnly | boolean | Boolean | No | If true, lists only the launches that are still running. Default: false. |
 
 ## listThreads
 
@@ -238,9 +201,9 @@ Input schema type: object.
 
 No parameters.
 
-## runDebug
+## runLaunchConfiguration
 
-Launch a debug configuration by name. Async by default with file logging. Use listRunConfigurations to see available configurations. An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
+Run or debug a launch configuration by name. Async by default with file logging. Use listLaunchConfigurations to see available configurations. An unknown or ambiguous name is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).
 
 Hints: non-destructive, open-world.
 
@@ -248,7 +211,8 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| configName | string | String | Yes | Name of the debug configuration (case-insensitive) |
+| configName | string | String | Yes | Configuration name (exact, then case-insensitive, then unique partial match) |
+| mode | string | String | No | 'run' (default), or 'debug' to stop at breakpoints |
 | waitForCompletion | boolean | Boolean | No | If true, waits for the process to terminate (max 120 seconds). Default: false |
 
 ## selectThread
@@ -264,35 +228,32 @@ Input schema type: object.
 | threadName | string | String | Yes | Name of the thread to focus (e.g., 'main'). Empty to reset focus. |
 | sessionName | string | String | No | Optional debug session name |
 
-## stepInto
+## setBreakpointEnabled
 
-Step into the next method call (F5). Requires suspended debug session.
+Enable or disable a breakpoint without removing it (keeps condition and hit count)
+
+Hints: non-destructive, idempotent.
+
+Input schema type: object.
+
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| filePath | string | String | Yes | Path to the file (relative to the project, or absolute starting with /projectName/) |
+| lineNumber | integer | int | Yes | Line number (1-based) |
+| enabled | boolean | boolean | Yes | True to enable the breakpoint, false to disable it |
+| projectName | string | String | No | Optional project name |
+
+## step
+
+Step in the suspended debug session: into the next method call (F5), over the current line (F6), or until the current method returns (F7).
 
 Hints: non-destructive, open-world.
 
 Input schema type: object.
 
-No parameters.
-
-## stepOver
-
-Step over the current line (F6). Requires suspended debug session.
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-No parameters.
-
-## stepReturn
-
-Step out of the current method (F7). Requires suspended debug session.
-
-Hints: non-destructive, open-world.
-
-Input schema type: object.
-
-No parameters.
+| Parameter | Schema type | Java type | Required | Description |
+| --- | --- | --- | --- | --- |
+| kind | string | String | Yes | 'into', 'over' or 'return' |
 
 ## suspend
 

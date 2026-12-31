@@ -5,23 +5,23 @@ import org.eclipse.e4.core.di.annotations.Creatable;
 import eclipsectlmcp.mcp.annotations.McpServer;
 import eclipsectlmcp.mcp.annotations.Tool;
 import eclipsectlmcp.mcp.annotations.ToolParam;
+import eclipsectlmcp.mcp.services.CodeAnalysisService;
 import eclipsectlmcp.mcp.services.FileUtilityService;
 import eclipsectlmcp.mcp.services.EclipseProblemService;
-import eclipsectlmcp.mcp.services.EclipseRunService;
 import eclipsectlmcp.mcp.services.EclipseSearchService;
 import eclipsectlmcp.mcp.services.EditorService;
 import eclipsectlmcp.mcp.services.QuickFixService;
 import jakarta.inject.Inject;
 
 @Creatable
-@McpServer(name = "eclipse")
+@McpServer(name = "eclipse", description = "Java navigation (types, references, implementations, hierarchies), compilation errors and other Eclipse problems, Quick Fixes, file refresh and editor navigation.")
 public class EclipseMcpServer
 {
     @Inject
     private FileUtilityService codeEditingService;
 
     @Inject
-    private EclipseRunService eclipseRunService;
+    private CodeAnalysisService codeAnalysisService;
 
     @Inject
     private EclipseProblemService eclipseProblemService;
@@ -32,27 +32,28 @@ public class EclipseMcpServer
     @Inject
     private EditorService editorService;
 
-	@Tool(name="open_type", description="Use the Open Type search of Eclipse: finds workspace and library types whose simple name contains the text "
-			+ "or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.", type="object", readOnly=true)
-	public String openType(@ToolParam(name="name", description="Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with * and ?", required=true) String typeName)
-	{
-	    return EclipseSearchService.openType(typeName);
-	}
+    @Tool(name="findType", description="Find workspace and library types whose simple name contains the text "
+            + "or matches it as a camel case abbreviation (e.g. 'NPE' finds NullPointerException). Returns 'simple name - qualified name - path', one type per line, at most 500 types.", type="object", readOnly=true)
+    public String findType(@ToolParam(name="name", description="Type name text (substring, case-sensitive), camel case abbreviation, or wildcard pattern with * and ?", required=true) String typeName)
+    {
+        return EclipseSearchService.openType(typeName);
+    }
 
-	@Tool(name="call_hierarchy", description="Use call hierarchy search of Eclipse, return the direct callers and callees of a method. "
-			+ "An overloaded method name without methodSignature is reported as an error listing the overloads.", type="object", readOnly=true)
-    public String callHierarchy(
+    @Tool(name="getCallHierarchy", description="Returns the callers of a method, over maxDepth levels, and the methods it calls directly, with their locations. "
+            + "An overloaded method name without methodSignature is reported as an error listing the overloads.", type="object", readOnly=true)
+    public String getCallHierarchy(
             @ToolParam(name="fullyQualifiedClassName", description="The fully qualified name of the class containing the method", required=true) String fullyQualifiedClassName,
             @ToolParam(name="methodName", description="The name of the method to analyze", required=true) String methodName,
-            @ToolParam(name="methodSignature", description="Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded", required=false) String methodSignature)
+            @ToolParam(name="methodSignature", description="Comma-separated parameter types selecting one overload, simple or qualified (e.g. 'String,int'; '()' for no parameters). Required if the method is overloaded", required=false) String methodSignature,
+            @ToolParam(name="maxDepth", description="Number of caller levels: 1 (default) for the direct callers, at most 10", required=false, type="integer") Integer maxDepth)
     {
-        return EclipseSearchService.callHierarchy( fullyQualifiedClassName, methodName, methodSignature);
+        return codeAnalysisService.getCallHierarchy(fullyQualifiedClassName, methodName, methodSignature, maxDepth);
     }
 
 	@Tool(name="findReferences", description="Find all references (usages) of a Java element across the workspace or one project. This is essential for understanding the impact of changes before refactoring or modifying code. Returns locations with 1-based line numbers and code context; the search stops after 1000 references.", type="object", readOnly=true)
     public String findReferences(
             @ToolParam(name="elementType", description="The type of element to search for: 'type' (also 'class', 'interface', 'enum'), 'method', 'field', 'package' or 'constructor'", required=true) String elementType,
-            @ToolParam(name="elementName", description="The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or qualified name (e.g., 'com.example.User.getName')", required=true) String elementName,
+            @ToolParam(name="elementName", description="The name of the element. For types: fully qualified name (e.g., 'com.example.User'). For methods/fields: simple name (e.g., 'getName') or, for an exact result, qualified name (e.g., 'com.example.User.getName'). Add the parameter types to select one overload (e.g., 'com.example.User.setName(String)')", required=true) String elementName,
             @ToolParam(name="projectName", description="Optional project to search. When given, only this project is searched unless scope is 'workspace'.", required=false) String projectName,
             @ToolParam(name="scope", description="Search scope: 'project' (default when projectName is given, requires it) or 'workspace' (default otherwise)", required=false) String scope,
             @ToolParam(name="includeSubtypes", description="For type searches, also include references to the subtypes of the type. Defaults to false.", required=false, type="boolean") Boolean includeSubtypes)
@@ -66,28 +67,20 @@ public class EclipseMcpServer
         );
     }
 
-	@Tool(name="run", description="Run an Eclipse launch configuration, or list the configurations when none is given. Async by default with file logging. "
-			+ "An unknown or ambiguous configuration name is reported as an error; with waitForCompletion, a process still running after 120 seconds "
-			+ "is reported as an error (it keeps running).", type="object", destructive=false, openWorld=true)
-    public String run(
-            @ToolParam(name="configuration", description="Configuration name (exact, then case-insensitive, then unique partial match); if empty, returns all configuration names", required=false) String configuration,
-            @ToolParam(name="waitForCompletion", description="If true, waits for the process to terminate (max 120 seconds). Default: false", required=false, type="boolean") Boolean waitForCompletion)
+    @Tool(name="getProblems", description="Get the errors, warnings, infos and tasks that Eclipse reports for a file or folder, a project, or all open projects, errors first, each with its source line. "
+            + "Lists only the errors by default, but always counts every severity. Use it after a build or an edit to check that the code compiles.", type="object", readOnly=true)
+    public String getProblems(
+            @ToolParam(name="projectName", description="Project to check, or the project containing filePath. Omit for all open projects", required=false) String projectName,
+            @ToolParam(name="filePath", description="File or folder to check, relative to the project root or starting with /projectName/. Omit for the whole project", required=false) String filePath,
+            @ToolParam(name="severity", description="Severity to list: 'error' (default), 'warning', 'info' (with the tasks) or 'all'", required=false) String severity,
+            @ToolParam(name="maxResults", description="Maximum number of problems to list (default: 50, at most 500)", required=false, type="integer") Integer maxResults,
+            @ToolParam(name="skipUnknownLocation", description="If true, leave out the problems without a line number (default: false)", required=false, type="boolean") Boolean skipUnknownLocation)
     {
-        return eclipseRunService.run(configuration, waitForCompletion != null && waitForCompletion);
-    }
-
-	@Tool(name="problems", description="Get the problems of the Eclipse Problems view (compilation errors, warnings, infos) across open projects, errors first.", type="object", readOnly=true)
-    public String problems(
-    		@ToolParam(name="severity", description="Filter by severity level: 'error' (default), 'warning', 'info' or 'all'", required=false) String severity,
-            @ToolParam(name="maxResults", description="Maximum number of problems to return (default: 10, at most 500)", required=false, type="integer") Integer maxResults,
-            @ToolParam(name="skipUnknownLocation", description="If true, skip problems without a valid file location or line number (default: false)", required=false, type="boolean") Boolean skipUnknownLocation)
-    {
-        return eclipseProblemService.getProblems(severity, maxResults != null ? maxResults : 0,
-                skipUnknownLocation != null && skipUnknownLocation);
+        return eclipseProblemService.getProblems(projectName, filePath, severity, maxResults, Boolean.TRUE.equals(skipUnknownLocation));
     }
 
 	@Tool(name="getQuickFixes", description="Get available Quick Fixes (marker resolutions) for problems in a file. This lists all the automatic fixes Eclipse can apply to resolve compilation errors, warnings, and other issues. "
-			+ "Fixes are numbered per line, so a fix is applied with applyQuickFix and the same line number and index. Use this after identifying problems with the 'problems' tool.", type="object", readOnly=true)
+			+ "Fixes are numbered per line, so a fix is applied with applyQuickFix and the same line number and index. Use this after identifying problems with getProblems.", type="object", readOnly=true)
     public String getQuickFixes(
     		@ToolParam(name="projectName", description="The name of the project containing the file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
             @ToolParam(name="filePath", description="The path to the file relative to the project root (e.g., 'src/com/example/Main.java') or absolute path starting with /projectName/", required=true) String filePath,
@@ -120,14 +113,6 @@ public class EclipseMcpServer
             @ToolParam(name="methodName", description="Optional method name to find concrete implementations of a specific method", required=false) String methodName)
     {
         return EclipseSearchService.getImplementations(fullyQualifiedClassName, methodName);
-    }
-
-	@Tool(name="getMarkers", description="Get all markers (errors, warnings, infos, tasks) for a specific file or folder", type="object", readOnly=true)
-    public String getMarkers(
-            @ToolParam(name="projectName", description="The name of the project containing the file. Optional if file path is unique or starts with /projectName/.", required=false) String projectName,
-            @ToolParam(name="filePath", description="The path to the file relative to the project root, or absolute path starting with /projectName/", required=true) String filePath)
-    {
-        return eclipseProblemService.getMarkers(projectName, filePath);
     }
 
 	@Tool(name="refresh", description="Refresh Eclipse files or directories from the file system, including files created, changed or deleted outside Eclipse. "

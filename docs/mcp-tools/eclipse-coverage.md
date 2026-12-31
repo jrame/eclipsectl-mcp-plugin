@@ -6,7 +6,7 @@
 
 Version: 1.0.0. Tools: 3.
 
-Eclipse code coverage tools using EclEmma for test coverage analysis
+Test coverage with EclEmma, which must be installed in Eclipse: run tests with coverage, then read the results by project or class.
 
 ## getClassCoverage
 

@@ -20,6 +20,7 @@ import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
+import io.modelcontextprotocol.server.McpSyncServerExchange;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
@@ -30,11 +31,28 @@ import jakarta.inject.Inject;
 @Creatable
 public class McpServerFactory
 {
+    private static final String COMMON_INSTRUCTIONS = """
+            These tools act on the workspace of a running Eclipse IDE, which the user may be using at the same time.
+            - File paths are relative to a project ('src/com/example/Main.java', with projectName) or start with /projectName/. \
+            Line numbers start at 1.
+            - After changing files outside these tools, refresh them in Eclipse before building, testing or refactoring.
+            - A write is refused when the file has unsaved editor changes or changed since it was read: read it again, do not force it.
+            - A failed call explains what to correct; do not repeat it unchanged.""";
+
     @Inject
     private ILog logger;
 
+    private final Duration progressInterval;
+
     public McpServerFactory()
     {
+        this( ToolProgress.INTERVAL );
+    }
+
+    /** For tests: a shorter interval between progress notifications. */
+    McpServerFactory( Duration progressInterval )
+    {
+        this.progressInterval = progressInterval;
     }
     
     private McpSchema.Implementation createImplementationInfo( Object serverImplementation )
@@ -43,7 +61,7 @@ public class McpServerFactory
         
         var serverName = mcpServerAnnotation.name();
         var version = getVersionNumber();
-        McpSchema.Implementation info = new McpSchema.Implementation( serverName, version ); 
+        McpSchema.Implementation info = McpSchema.Implementation.builder( serverName, version ).build(); 
         return info;
     }
     
@@ -55,16 +73,20 @@ public class McpServerFactory
     }
     
     
+    /** The servers only provide tools, and their list never changes while they run. */
     private McpSchema.ServerCapabilities createCapabilities()
     {
-        McpSchema.ServerCapabilities capabilities = McpSchema.ServerCapabilities.builder()
-                .logging()
-                .prompts( false )
-                .resources( false, false )
-                .tools( true )
-                .build();
-        return capabilities;
+        return McpSchema.ServerCapabilities.builder().tools( false ).build();
     }
+
+    /** Text that clients give to the model when it connects: the purpose of the server, then the shared conventions. */
+    static String instructions( Object serverImplementation )
+    {
+        String description = serverImplementation.getClass()
+                .getAnnotation( eclipsectlmcp.mcp.annotations.McpServer.class ).description();
+        return ( description.isBlank() ? "" : description + "\n\n" ) + COMMON_INSTRUCTIONS;
+    }
+
     /**
      * Executes a tool call with the provided arguments, bounded by the configured default tool timeout.
      * 
@@ -175,16 +197,17 @@ public class McpServerFactory
                         }
                     }
                 }
-                McpSchema.JsonSchema schema = new McpSchema.JsonSchema( toolAnnotation.type(), properties, required, false, null, null );
+                var schema = new LinkedHashMap<String, Object>();
+                schema.put( "type", toolAnnotation.type() );
+                schema.put( "properties", properties );
+                schema.put( "required", required );
+                schema.put( "additionalProperties", false );
                 String title = toolAnnotation.title().isEmpty() ? toolAnnotation.name() : toolAnnotation.title();
-                McpSchema.Tool tool = new McpSchema.Tool( toolAnnotation.name(), 
-                                                          title,
-                                                          toolAnnotation.description(), 
-                                                          schema, 
-                                                          null, //outputSchema
-                                                          toolAnnotations( toolAnnotation, title ),
-                                                          null // tool meta 
-                                                          );
+                McpSchema.Tool tool = McpSchema.Tool.builder( toolAnnotation.name(), schema )
+                                                    .title( title )
+                                                    .description( toolAnnotation.description() )
+                                                    .annotations( toolAnnotations( toolAnnotation, title ) )
+                                                    .build();
                 tools.add( tool );
             }
         }
@@ -240,6 +263,10 @@ public class McpServerFactory
     {
         return specification.serverInfo( createImplementationInfo( serverImplementation ) )
                             .capabilities( createCapabilities() )
+                            .instructions( instructions( serverImplementation ) )
+                            // ToolArgumentValidator checks the same schema with more helpful messages, and still
+                            // accepts the numbers and booleans that older clients send as strings.
+                            .validateToolInputs( false )
                             .tools( createToolSpecifications( serverImplementation ) )
                             .build();
     }
@@ -263,11 +290,27 @@ public class McpServerFactory
         var toolSpecifications = tools.stream().map( tool -> 
                     McpServerFeatures.SyncToolSpecification.builder()
                     .tool( tool )
-                    .callHandler( (exchange, request) ->  executeCallTool( executor, tool, request.arguments() ) )
+                    .callHandler( (exchange, request) -> callWithProgress( executor, tool, exchange, request ) )
                     .build()
                 ).collect( Collectors.toList() );
         
         return toolSpecifications;
+    }
+
+    /** Runs the tool, sending progress notifications if the client asked for them with a progress token. */
+    private CallToolResult callWithProgress( ToolExecutor executor, Tool tool, McpSyncServerExchange exchange, McpSchema.CallToolRequest request )
+    {
+        Object token = request.progressToken();
+        if ( token == null )
+        {
+            return executeCallTool( executor, tool, request.arguments() );
+        }
+        try ( var progress = ToolProgress.start( progressInterval, seconds -> exchange.progressNotification(
+                McpSchema.ProgressNotification.builder( token, seconds.doubleValue() )
+                                              .message( tool.name() + " is still running (" + seconds + " s)" ).build() ) ) )
+        {
+            return executeCallTool( executor, tool, request.arguments() );
+        }
     }
 
     private void requireMcpServerAnnotation( Object serverImplementation )

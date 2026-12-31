@@ -14,6 +14,7 @@ import eclipsectlmcp.mcp.services.BreakpointManagementService;
 import eclipsectlmcp.mcp.services.DebugSessionControlService;
 import eclipsectlmcp.mcp.services.DebugInspectionService;
 import eclipsectlmcp.mcp.services.DebugContextService;
+import eclipsectlmcp.mcp.services.EclipseRunService;
 import eclipsectlmcp.mcp.services.LaunchConfigurationService;
 import eclipsectlmcp.mcp.services.LaunchExecutionService;
 
@@ -26,7 +27,7 @@ import eclipsectlmcp.mcp.services.LaunchExecutionService;
 @McpServer(
 	name = "eclipse-debug",
 	version = "1.0.0",
-	description = "Eclipse debugging tools for breakpoint management, debug session control, and runtime inspection"
+	description = "Launch configurations (run or debug) and their output, and the Eclipse debugger: breakpoints, stepping, threads, stack traces, variables and expression evaluation."
 )
 public class EclipseDebugMcpServer {
 
@@ -44,6 +45,9 @@ public class EclipseDebugMcpServer {
 
 	@Inject
 	private LaunchConfigurationService launchConfigurationService;
+
+	@Inject
+	private EclipseRunService runService;
 
 	@Inject
 	private LaunchExecutionService launchExecutionService;
@@ -86,29 +90,17 @@ public class EclipseDebugMcpServer {
 	}
 
 	@Tool(
-		name = "enableBreakpoint",
-		description = "Enable a previously disabled breakpoint",
+		name = "setBreakpointEnabled",
+		description = "Enable or disable a breakpoint without removing it (keeps condition and hit count)",
 		destructive = false,
 		idempotent = true
 	)
-	public String enableBreakpoint(
+	public String setBreakpointEnabled(
 			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
 			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
+			@ToolParam(name = "enabled", description = "True to enable the breakpoint, false to disable it", required = true, type="boolean") boolean enabled,
 			@ToolParam(name = "projectName", description = "Optional project name", required=false) String projectName) {
-		return breakpointService.enableBreakpoint(filePath, lineNumber, projectName);
-	}
-
-	@Tool(
-		name = "disableBreakpoint",
-		description = "Disable a breakpoint without removing it (keeps condition and hit count)",
-		destructive = false,
-		idempotent = true
-	)
-	public String disableBreakpoint(
-			@ToolParam(name = "filePath", description = "Path to the file (relative to the project, or absolute starting with /projectName/)", required = true) String filePath,
-			@ToolParam(name = "lineNumber", description = "Line number (1-based)", required = true, type="integer") int lineNumber,
-			@ToolParam(name = "projectName", description = "Optional project name", required=false) String projectName) {
-		return breakpointService.disableBreakpoint(filePath, lineNumber, projectName);
+		return breakpointService.setBreakpointEnabled(filePath, lineNumber, enabled, projectName);
 	}
 
 	// ========== Thread Management ==========
@@ -135,56 +127,49 @@ public class EclipseDebugMcpServer {
 		return contextService.selectThread(threadName, sessionName);
 	}
 
-	@Tool(
-		name = "listProcesses",
-		description = "List all active processes (run, debug, coverage modes) with their status, configuration names, and launch IDs",
-		readOnly = true
-	)
-	public String listProcesses() {
-		return contextService.listProcesses();
-	}
-
-	@Tool(name = "listLaunches", description = "List recent active and terminated executions, newest first, with their launch IDs, modes, and states.", readOnly = true)
+	@Tool(name = "listLaunches", description = "List recent executions (run, debug and coverage), newest first, with their launch IDs, modes and states, and the processes of the running ones.", readOnly = true)
 	public String listLaunches(
-			@ToolParam(name = "limit", description = "Maximum number of launches to show. Default: 20.", required = false, type = "integer") Integer limit) {
-		return launchExecutionService.listLaunches(limit);
+			@ToolParam(name = "limit", description = "Maximum number of launches to show. Default: 20.", required = false, type = "integer") Integer limit,
+			@ToolParam(name = "activeOnly", description = "If true, lists only the launches that are still running. Default: false.", required = false, type = "boolean") Boolean activeOnly) {
+		return launchExecutionService.listLaunches(limit, Boolean.TRUE.equals(activeOnly));
 	}
 
 	@Tool(name = "getLaunchStatus", description = "Get the state, processes, exit codes, log path, and available test counts for an exact launch ID.", readOnly = true)
 	public String getLaunchStatus(
-			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool, listLaunches, or listProcesses.", required = true) String launchId) {
+			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool or listLaunches.", required = true) String launchId) {
 		return launchExecutionService.getLaunchStatus(launchId);
 	}
 
 	@Tool(name = "getLaunchConsoleOutput", description = "Get recent process console output for an exact launch ID. Uses the launch log if Eclipse has removed the consoles and a log is available.", readOnly = true)
 	public String getLaunchConsoleOutput(
-			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool, listLaunches, or listProcesses.", required = true) String launchId,
+			@ToolParam(name = "launchId", description = "Launch ID returned by a launch tool or listLaunches.", required = true) String launchId,
 			@ToolParam(name = "maxLines", description = "Maximum recent lines per console or log. Default: 100.", required = false, type = "integer") Integer maxLines) {
 		return launchExecutionService.getLaunchConsoleOutput(launchId, maxLines);
 	}
 
-	// ========== Debug Session Control ==========
+	// ========== Launches and Debug Session Control ==========
 
 	@Tool(
-		name = "runDebug",
-		description = "Launch a debug configuration by name. Async by default with file logging. Use listRunConfigurations to see available configurations. "
-				+ "An unknown configuration is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).",
+		name = "runLaunchConfiguration",
+		description = "Run or debug a launch configuration by name. Async by default with file logging. Use listLaunchConfigurations to see available configurations. "
+				+ "An unknown or ambiguous name is reported as an error; with waitForCompletion, a process still running after 120 seconds is reported as an error (it keeps running).",
 		destructive = false,
 		openWorld = true
 	)
-	public String runDebug(
-			@ToolParam(name = "configName", description = "Name of the debug configuration (case-insensitive)", required = true) String configName,
+	public String runLaunchConfiguration(
+			@ToolParam(name = "configName", description = "Configuration name (exact, then case-insensitive, then unique partial match)", required = true) String configName,
+			@ToolParam(name = "mode", description = "'run' (default), or 'debug' to stop at breakpoints", required = false) String mode,
 			@ToolParam(name = "waitForCompletion", description = "If true, waits for the process to terminate (max 120 seconds). Default: false", required = false, type = "boolean") Boolean waitForCompletion) {
-		return sessionControlService.runDebug(configName, waitForCompletion != null && waitForCompletion);
+		return runService.runConfiguration(configName, mode, Boolean.TRUE.equals(waitForCompletion));
 	}
 
 	@Tool(
-		name = "listRunConfigurations",
-		description = "List all available run configurations (launch configurations) in the workspace, including debug, run, and coverage modes",
+		name = "listLaunchConfigurations",
+		description = "List the launch configurations of the workspace with their type and the modes they support (run, debug, coverage)",
 		readOnly = true
 	)
-	public String listRunConfigurations() {
-		return sessionControlService.listRunConfigurations();
+	public String listLaunchConfigurations() {
+		return sessionControlService.listLaunchConfigurations();
 	}
 
 	@Tool(
@@ -243,33 +228,14 @@ public class EclipseDebugMcpServer {
 	}
 
 	@Tool(
-		name = "stepInto",
-		description = "Step into the next method call (F5). Requires suspended debug session.",
+		name = "step",
+		description = "Step in the suspended debug session: into the next method call (F5), over the current line (F6), or until the current method returns (F7).",
 		destructive = false,
 		openWorld = true
 	)
-	public String stepInto() {
-		return sessionControlService.stepInto();
-	}
-
-	@Tool(
-		name = "stepOver",
-		description = "Step over the current line (F6). Requires suspended debug session.",
-		destructive = false,
-		openWorld = true
-	)
-	public String stepOver() {
-		return sessionControlService.stepOver();
-	}
-
-	@Tool(
-		name = "stepReturn",
-		description = "Step out of the current method (F7). Requires suspended debug session.",
-		destructive = false,
-		openWorld = true
-	)
-	public String stepReturn() {
-		return sessionControlService.stepReturn();
+	public String step(
+			@ToolParam(name = "kind", description = "'into', 'over' or 'return'", required = true) String kind) {
+		return sessionControlService.step(kind);
 	}
 
 	@Tool(

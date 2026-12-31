@@ -28,7 +28,7 @@ import org.slf4j.LoggerFactory;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
-import io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapperSupplier;
+import io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -73,7 +73,6 @@ public class SdkHttpStreamingTest
         var schema = """
                     {
                       "type" : "object",
-                      "id" : "urn:jsonschema:Operation",
                       "properties" : {
                         "operation" : {
                           "type" : "string"

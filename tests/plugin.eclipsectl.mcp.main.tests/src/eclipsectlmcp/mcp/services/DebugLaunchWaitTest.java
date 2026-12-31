@@ -8,6 +8,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.eclipse.debug.core.ILaunch;
+import org.eclipse.debug.core.ILaunchConfiguration;
 import org.eclipse.swt.widgets.Display;
 import org.eclipse.ui.PlatformUI;
 import org.junit.jupiter.api.Test;
@@ -19,13 +20,25 @@ public class DebugLaunchWaitTest {
 	public void completionWaitLeavesTheUiAvailableForTestNgReceiver() {
 		ILaunch launch = (ILaunch) Proxy.newProxyInstance(ILaunch.class.getClassLoader(),
 				new Class<?>[] { ILaunch.class }, (proxy, method, args) -> null);
-		var service = new DebugSessionControlService() {
-			@Override ILaunch launchDebugConfiguration(String name) {
+		ILaunchConfiguration configuration = (ILaunchConfiguration) Proxy.newProxyInstance(
+				ILaunchConfiguration.class.getClassLoader(), new Class<?>[] { ILaunchConfiguration.class },
+				(proxy, method, args) -> switch (method.getName()) {
+					case "getName" -> "TestNG test";
+					case "supportsMode" -> true;
+					default -> null;
+				});
+		var service = new EclipseRunService() {
+			@Override ILaunchConfiguration findLaunchConfiguration(String name) {
+				return configuration;
+			}
+			@Override ILaunch launch(ILaunchConfiguration actual, String mode) {
+				assertSame(configuration, actual);
+				assertEquals("debug", mode);
 				assertNotNull(Display.getCurrent(), "Launching stays on the UI thread");
 				return launch;
 			}
 		};
-		service.uiSync = new UISynchronizeCallable() {
+		service.sync = new UISynchronizeCallable() {
 			@Override public <T> T syncCall(Callable<T> callable) {
 				var result = new AtomicReference<T>();
 				PlatformUI.getWorkbench().getDisplay().syncExec(() -> {
@@ -46,6 +59,6 @@ public class DebugLaunchWaitTest {
 				return new TerminationResult(0, Duration.ZERO);
 			}
 		};
-		assertTrue(service.runDebug("TestNG test", true).contains("completed (debug mode)"));
+		assertTrue(service.runConfiguration("TestNG test", "debug", true).contains("completed (debug mode)"));
 	}
 }

@@ -170,18 +170,6 @@ public class EclipseSearchServiceTest {
 //		assertTrue(result.contains("# Call Hierarchy for Method: callerMethod"));
 //	}
 
-	@Test
-	public void testCallHierarchy() throws Exception {
-		// Créer une classe de test
-//		createTestClass("com.example", "TestClass");
-
-		// Test getting call hierarchy for Caller class
-		String result = EclipseSearchService.callHierarchy("com.example.Callee","calleeMethod","");
-
-		// Verify the result contains expected information
-		assertTrue(result.contains("calleeMethod"));
-	}
-
     
 	private void createTestClass(String packageName, String className) throws Exception {
 		IProject project = ResourcesPlugin.getWorkspace().getRoot().getProject("TestProject");
@@ -259,6 +247,151 @@ public class EclipseSearchServiceTest {
 		long listed = result.lines().filter(line -> line.startsWith("  Line ")).count();
 		assertTrue(listed == EclipseSearchService.MAX_REFERENCES, "listed " + listed);
 		assertTrue(result.contains("Line 5: callee.calleeMethod();"), "line numbers and context must be kept");
+	}
+
+	@Test
+	public void qualifiedMethodReferencesExcludeOverloadsAndHomonyms() throws Exception {
+		// The JDK has many compute methods: they must not appear either.
+		createFile("src/com/example/Price.java", "package com.example;\n\npublic interface Price {\n    long compute(String order);\n}\n");
+		createFile("src/com/example/Shop.java", """
+				package com.example;
+
+				public class Shop implements Price {
+				    public int count;
+				    public long compute(String order) { return 1; }
+				    public long compute(long amount, int percent) { return 2; }
+				}
+				""");
+		createFile("src/com/example/Other.java",
+				"package com.example;\n\npublic class Other {\n    int count;\n    long compute(String order) { return count; }\n}\n");
+		createFile("src/com/example/Uses.java", """
+				package com.example;
+
+				public class Uses {
+				    Object a(Price price) { return price.compute("direct"); }
+				    Object b(Shop shop) { return shop.compute(3L, 4); }
+				    Object c(Other other) { return other.compute("homonym"); }
+				    java.util.function.ToLongFunction<String> d(Price price) { return price::compute; }
+				    int e(Shop shop) { return shop.count; }
+				}
+				""");
+
+		String declared = references("method", "com.example.Price.compute");
+		assertTrue(declared.startsWith("References Found: 2\n"), declared);
+		assertTrue(declared.contains("price.compute(\"direct\")") && declared.contains("price::compute"), declared);
+		assertTrue(references("method", "com.example.Shop.compute(long, int)").startsWith("References Found: 1\n"));
+
+		String overloads = references("method", "com.example.Shop.compute");
+		assertTrue(overloads.contains("(2 overloads; add the parameter types, e.g. compute(String), to select one)"), overloads);
+		assertTrue(overloads.contains("shop.compute(3L, 4)") && !overloads.contains("homonym"), overloads);
+		assertTrue(references("field", "com.example.Shop.count").startsWith("References Found: 1\n"));
+
+		var unknown = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "com.example.Shop.compute(boolean)"));
+		assertTrue(unknown.isError());
+		assertTrue(unknown.value().toString().contains("declares: compute(String); compute(long, int)"), unknown.value().toString());
+	}
+
+	@Test
+	public void qualifiedParameterTypesSelectOneOverload() throws Exception {
+		createFile("src/com/example/Dates.java", """
+				package com.example;
+
+				import java.sql.Date;
+				import java.util.Map.Entry;
+
+				public class Dates {
+				    void call(java.util.Date date) {}
+				    void call(Date date) {}
+				    void all(java.util.Date[] dates) {}
+				    void all(Date... dates) {}
+				    void entry(Entry<String, String> entry) {}
+				}
+				""");
+		createFile("src/com/example/DateUses.java", """
+				package com.example;
+
+				public class DateUses {
+				    void a(Dates dates, java.util.Date date) { dates.call(date); }
+				    void b(Dates dates, java.sql.Date sqlDate) { dates.call(sqlDate); }
+				    void c(Dates dates, java.util.Date[] array) { dates.all(array); }
+				    void d(Dates dates, java.sql.Date[] sqlArray) { dates.all(sqlArray); }
+				    void e(Dates dates) { dates.entry(null); }
+				}
+				""");
+
+		assertOnlyReference("com.example.Dates.call(java.util.Date)", "dates.call(date)");
+		assertOnlyReference("com.example.Dates.call(java.sql.Date)", "dates.call(sqlDate)");
+		assertOnlyReference("com.example.Dates.all(java.util.Date[])", "dates.all(array)");
+		assertOnlyReference("com.example.Dates.all(java.sql.Date...)", "dates.all(sqlArray)");
+		assertOnlyReference("com.example.Dates.entry(java.util.Map.Entry<String, String>)", "dates.entry(null)");
+		assertOnlyReference("com.example.Dates.entry(Map.Entry)", "dates.entry(null)");
+		// A simple name does not tell the package.
+		String simple = references("method", "com.example.Dates.call(Date)");
+		assertTrue(simple.startsWith("References Found: 2\n"), simple);
+
+		var unknown = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "com.example.Dates.call(other.Date)"));
+		assertTrue(unknown.isError(), unknown.value().toString());
+		// Library methods have resolved signatures.
+		String library = references("method", "java.sql.Date.valueOf(java.time.LocalDate)");
+		assertTrue(!library.startsWith("Error"), library.substring(0, Math.min(300, library.length())));
+		var wrongPackage = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "java.sql.Date.valueOf(other.LocalDate)"));
+		assertTrue(wrongPackage.isError(), "java.time.LocalDate is not other.LocalDate");
+	}
+
+	@Test
+	public void inheritedMethodsAreFoundThroughTheSubtype() throws Exception {
+		createFile("src/com/example/Saver.java", "package com.example;\n\npublic interface Saver {\n    default void save(long id) {}\n}\n");
+		createFile("src/com/example/BaseSaver.java",
+				"package com.example;\n\npublic interface BaseSaver extends Saver {\n    default void save(long id) {}\n}\n");
+		createFile("src/com/example/Parent.java", """
+				package com.example;
+
+				public class Parent {
+				    void save(int x) {}
+				    private void save(boolean secret) {}
+				}
+				""");
+		createFile("src/com/example/Child.java",
+				"package com.example;\n\npublic class Child extends Parent implements BaseSaver {\n    void save(String s) {}\n}\n");
+		createFile("src/com/example/SaveUses.java", """
+				package com.example;
+
+				public class SaveUses {
+				    void a(Child child) { child.save(1); }
+				    void b(Child child) { child.save("text"); }
+				    void c(Child child) { child.save(2L); }
+				}
+				""");
+
+		String inherited = assertOnlyReference("com.example.Child.save(int)", "child.save(1)");
+		assertTrue(inherited.contains("(inherited from com.example.Parent, "), inherited);
+		String own = assertOnlyReference("com.example.Child.save(String)", "child.save(\"text\")");
+		assertTrue(!own.contains("inherited from"), own);
+		String fromInterface = assertOnlyReference("com.example.Child.save(long)", "child.save(2L)");
+		assertTrue(fromInterface.contains("(inherited from com.example.BaseSaver, "), fromInterface);
+
+		// Private methods are not inherited.
+		var unknown = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "com.example.Child.save(boolean)"));
+		assertTrue(unknown.isError(), unknown.value().toString());
+		assertTrue(unknown.value().toString().contains("declares: save(String). It inherits: save(int); save(long)"), unknown.value().toString());
+	}
+
+	private static String assertOnlyReference(String method, String expected) {
+		String result = references("method", method);
+		assertTrue(result.startsWith("References Found: 1\n") && result.contains(expected), method + ":\n" + result);
+		return result;
+	}
+
+	private static String references(String elementType, String elementName) {
+		return EclipseSearchService.findReferences(elementType, elementName, TEST_PROJECT_NAME, null, false);
+	}
+
+	@Test
+	public void libraryReferencesNameTheClassAndMember() throws Exception {
+		String result = EclipseSearchService.findReferences("method", "java.lang.String.isBlank", TEST_PROJECT_NAME, null, false);
+		assertTrue(result.contains("\nLibrary "), result.substring(0, Math.min(600, result.length())));
+		assertTrue(result.lines().anyMatch(line -> line.startsWith("  In java.")), result.substring(0, Math.min(600, result.length())));
+		assertTrue(!result.contains("context unavailable"), result.substring(0, Math.min(600, result.length())));
 	}
 
 	@Test

@@ -25,9 +25,11 @@
   <properties>
     <bundle.dir>${project.basedir}/../../plugins/plugin.eclipsectl.mcp.dependencies</bundle.dir>
     <embedded.clean.skip>false</embedded.clean.skip>
-    <mcp.version>0.17.0</mcp.version>
-    <jackson.version>2.19.2</jackson.version>
-    <tomcat.version>10.1.30</tomcat.version>
+    <mcp.version>2.2.1</mcp.version>
+    <jackson.version>2.21.9</jackson.version>
+    <!-- jackson-annotations has no patch releases since 2.20. -->
+    <jackson.annotations.version>2.21</jackson.annotations.version>
+    <tomcat.version>10.1.63</tomcat.version>
     <tika.version>2.9.1</tika.version>
     <flexmark.version>0.64.8</flexmark.version>
   </properties>
@@ -86,12 +88,6 @@
                 </artifactItem>
                 <artifactItem>
                   <groupId>io.modelcontextprotocol.sdk</groupId>
-                  <artifactId>mcp-json</artifactId>
-                  <version>${mcp.version}</version>
-                  <outputDirectory>${bundle.dir}/mcp</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>io.modelcontextprotocol.sdk</groupId>
                   <artifactId>mcp-json-jackson2</artifactId>
                   <version>${mcp.version}</version>
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
@@ -99,7 +95,7 @@
                 <artifactItem>
                   <groupId>io.projectreactor</groupId>
                   <artifactId>reactor-core</artifactId>
-                  <version>3.7.0</version>
+                  <version>3.9.0</version>
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
                 </artifactItem>
                 <artifactItem>
@@ -109,9 +105,15 @@
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
                 </artifactItem>
                 <artifactItem>
+                  <groupId>org.jspecify</groupId>
+                  <artifactId>jspecify</artifactId>
+                  <version>1.0.1</version>
+                  <outputDirectory>${bundle.dir}/mcp</outputDirectory>
+                </artifactItem>
+                <artifactItem>
                   <groupId>com.networknt</groupId>
                   <artifactId>json-schema-validator</artifactId>
-                  <version>2.0.0</version>
+                  <version>2.0.8</version>
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
                 </artifactItem>
                 <artifactItem>
@@ -130,7 +132,7 @@
                 <artifactItem>
                   <groupId>com.fasterxml.jackson.core</groupId>
                   <artifactId>jackson-annotations</artifactId>
-                  <version>${jackson.version}</version>
+                  <version>${jackson.annotations.version}</version>
                   <outputDirectory>${bundle.dir}/fasterxml</outputDirectory>
                 </artifactItem>
                 <artifactItem>
@@ -154,7 +156,7 @@
                 <artifactItem>
                   <groupId>org.yaml</groupId>
                   <artifactId>snakeyaml</artifactId>
-                  <version>2.4</version>
+                  <version>2.5</version>
                   <outputDirectory>${bundle.dir}/mcp</outputDirectory>
                 </artifactItem>
                 <!-- Embedded Tomcat for the HTTP MCP server -->
@@ -170,36 +172,12 @@
                   <version>${tomcat.version}</version>
                   <outputDirectory>${bundle.dir}/tomcat</outputDirectory>
                 </artifactItem>
-                <!-- Tika: content type and charset detection -->
+                <!-- Tika: content type detection -->
                 <artifactItem>
                   <groupId>org.apache.tika</groupId>
                   <artifactId>tika-core</artifactId>
                   <version>${tika.version}</version>
                   <outputDirectory>${bundle.dir}/tika</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>org.apache.tika</groupId>
-                  <artifactId>tika-parser-text-module</artifactId>
-                  <version>${tika.version}</version>
-                  <outputDirectory>${bundle.dir}/tika</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>com.github.albfernandez</groupId>
-                  <artifactId>juniversalchardet</artifactId>
-                  <version>2.4.0</version>
-                  <outputDirectory>${bundle.dir}/tika</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>commons-codec</groupId>
-                  <artifactId>commons-codec</artifactId>
-                  <version>1.16.0</version>
-                  <outputDirectory>${bundle.dir}/commons</outputDirectory>
-                </artifactItem>
-                <artifactItem>
-                  <groupId>org.apache.commons</groupId>
-                  <artifactId>commons-csv</artifactId>
-                  <version>1.10.0</version>
-                  <outputDirectory>${bundle.dir}/commons</outputDirectory>
                 </artifactItem>
                 <!-- Flexmark HTML to Markdown converter and its dependencies -->
                 <artifactItem>

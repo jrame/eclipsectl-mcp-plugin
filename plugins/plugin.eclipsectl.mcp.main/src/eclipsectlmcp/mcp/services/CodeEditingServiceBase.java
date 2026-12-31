@@ -45,9 +45,6 @@ public abstract class CodeEditingServiceBase
     @Inject
     protected UISynchronizeCallable sync;
 
-    @Inject
-    protected CodeAnalysisService codeAnalysisService;
-
     /** Common write path: snapshot validation, unsaved-change refusal, local history, encoding and BOM. */
     @Inject
     protected SafeFileWriter writer;

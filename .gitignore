@@ -16,6 +16,7 @@ bin/
 **/target/
 /tmp-*/
 /.github/*
+!/.github/dependabot.yml
 !/.github/workflows/
 /.github/workflows/*
 !/.github/workflows/build.yml
@@ -30,3 +31,5 @@ bin/
 /site/features/
 /site/plugins/
 /*.log
+
+__pycache__/

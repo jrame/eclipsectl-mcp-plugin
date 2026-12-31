@@ -4,7 +4,9 @@
 
 [All servers](../mcp-tools.md)
 
-Version: 1.0.0. Tools: 8.
+Version: 1.0.0. Tools: 7.
+
+Safe edits of Java files by class member. Call readJava first; each write checks that the file has not changed since, organizes the imports and returns the diff and any compilation errors.
 
 ## formatFile
 
@@ -22,7 +24,7 @@ Input schema type: object.
 
 ## organizeImports
 
-Organizes imports in a Java file using Eclipse's organize imports mechanism. This removes unused imports, adds missing imports, and sorts them according to project settings. Equivalent to pressing Ctrl+Shift+O in Eclipse.
+Organizes the imports of one Java file (filePath) or of all Java files of a package (packageName) according to the project settings: removes unused imports, adds missing ones and sorts them. Equivalent to pressing Ctrl+Shift+O in Eclipse.
 
 Hints: destructive, idempotent.
 
@@ -30,21 +32,9 @@ Input schema type: object.
 
 | Parameter | Schema type | Java type | Required | Description |
 | --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/ |
-| filePath | string | String | Yes | The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/ |
-
-## organizeImportsInPackage
-
-Organizes imports in all Java files within a package. This is useful for cleaning up imports across multiple files at once.
-
-Hints: destructive, idempotent.
-
-Input schema type: object.
-
-| Parameter | Schema type | Java type | Required | Description |
-| --- | --- | --- | --- | --- |
-| projectName | string | String | No | The name of the project containing the package. Optional if package is unique across projects. |
-| packageName | string | String | Yes | The fully qualified package name (e.g., 'com.example.mypackage') |
+| projectName | string | String | No | The name of the project containing the file or package. Optional if it is unique across projects or if the file path starts with /projectName/ |
+| filePath | string | String | No | The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/. Give either filePath or packageName |
+| packageName | string | String | No | The fully qualified package name (e.g., 'com.example.mypackage'), without its subpackages |
 
 ## readJava
 

@@ -45,5 +45,6 @@ Add one entry per server, then restart Claude Desktop. If Node.js is only instal
 | --- | --- |
 | Connection refused | The server is not enabled, Eclipse is closed, or the port differs from the preferences. |
 | HTTP 401 | The token is missing or differs from the one in the preferences. |
+| HTTP 403 | The request comes from a web page that is not served by this computer. |
 | HTTP 503 | The token is empty in the preferences: generate one and apply. |
 | The server does not start | Another program uses the port. AssistAI and a second Eclipse instance also use 8124 by default: choose another port. |

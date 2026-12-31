@@ -13,8 +13,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import eclipsectlmcp.Activator;
+import eclipsectlmcp.mcp.servers.EclipseDebugMcpServer;
 import eclipsectlmcp.mcp.servers.EclipseIntegrationsMcpServer;
 import eclipsectlmcp.mcp.servers.EclipseMcpServer;
+import eclipsectlmcp.mcp.servers.EclipseSourceMcpServer;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.spec.McpSchema;
 
@@ -28,13 +30,12 @@ public class ToolContractHttpTest
     @Test
     public void eclipseServerFlagsBusinessFailuresAndAcceptsBothIntegerForms() throws Exception {
         withClient(Activator.getDefault().make(EclipseMcpServer.class), "/mcp/eclipse", client -> {
-            assertError(client, "run", Map.of("configuration", "no-such-launch-configuration-4711"), "not found");
             for (Object maxResults : new Object[] {5, "5"}) {
-                var problems = call(client, "problems", Map.of("severity", "all", "maxResults", maxResults));
+                var problems = call(client, "getProblems", Map.of("severity", "all", "maxResults", maxResults));
                 assertFalse(problems.isError(), text(problems));
             }
-            assertError(client, "problems", Map.of("maxResults", "five"), "32-bit integer");
-            assertError(client, "problems", Map.of("severity", "fatal"), "Unknown severity");
+            assertError(client, "getProblems", Map.of("maxResults", "five"), "32-bit integer");
+            assertError(client, "getProblems", Map.of("severity", "fatal"), "Unknown severity");
             assertError(client, "findReferences", Map.of("elementType", "lambda", "elementName", "java.lang.String"),
                     "Unknown element type");
             assertError(client, "findReferences", Map.of("elementType", "type", "elementName", "java.lang.String", "scope", "project"),
@@ -43,10 +44,10 @@ public class ToolContractHttpTest
                     "projectName", "NoSuchProject4711"), "not found");
             assertError(client, "getTypeHierarchy", Map.of("fullyQualifiedClassName", "com.nowhere.Missing4711"), "not found");
             assertError(client, "getImplementations", Map.of("fullyQualifiedClassName", "com.nowhere.Missing4711"), "not found");
-            assertError(client, "call_hierarchy", Map.of("fullyQualifiedClassName", "com.nowhere.Missing4711", "methodName", "run"),
+            assertError(client, "getCallHierarchy", Map.of("fullyQualifiedClassName", "com.nowhere.Missing4711", "methodName", "run"),
                     "not found");
-            assertError(client, "open_type", Map.of("name", " "), "empty");
-            assertError(client, "getMarkers", Map.of("filePath", "/NoSuchProject4711/src/Missing.java"), "not found");
+            assertError(client, "findType", Map.of("name", " "), "empty");
+            assertError(client, "getProblems", Map.of("filePath", "/NoSuchProject4711/src/Missing.java"), "not found");
             assertError(client, "refresh", Map.of("path", "/NoSuchProject4711/missing.txt"), "Not found");
             assertError(client, "refreshAndSave", Map.of("paths", "/NoSuchProject4711/Missing.java"), "File not found");
             assertError(client, "getQuickFixes", Map.of("filePath", "/NoSuchProject4711/Missing.java", "lineNumber", "3"), "not found");
@@ -61,14 +62,27 @@ public class ToolContractHttpTest
             assertError(client, "getConsoleOutput", Map.of("maxLines", "ten"), "32-bit integer");
             assertError(client, "getJavaDoc", Map.of("fullyQualifiedName", "com.nowhere.Missing4711"), "not found");
             assertError(client, "getProjectLayout", Map.of("projectName", "NoSuchProject4711"), "not found");
-            assertError(client, "getCompilationErrors", Map.of("severity", "FATAL"), "Unknown severity");
-            assertError(client, "getMethodCallHierarchy", Map.of("fullyQualifiedClassName", "com.nowhere.Missing4711",
-                    "methodName", "run"), "not found");
-            assertError(client, "runClassTests", Map.of("className", "com.nowhere.Missing4711", "timeout", "soon"), "32-bit integer");
+            assertError(client, "runTests", Map.of("methodName", "alone"), "requires className");
+            assertError(client, "runTests", Map.of("className", "com.nowhere.Missing4711", "timeout", "soon"), "32-bit integer");
+            var regex = call(client, "searchText", Map.of("text", "nothing-matches-\\d{9}-4711", "regex", true));
+            assertFalse(regex.isError(), text(regex));
             for (Object maxResults : new Object[] {3, "3"}) {
                 var files = call(client, "findFiles", Map.of("fileNamePatterns", "*.nothing-matches-4711", "maxResults", maxResults));
                 assertFalse(files.isError(), text(files));
             }
+        });
+    }
+
+    @Test
+    public void debugAndSourceServersFlagBusinessFailures() throws Exception {
+        withClient(Activator.getDefault().make(EclipseDebugMcpServer.class), "/mcp/eclipse-debug", client -> {
+            assertError(client, "runLaunchConfiguration", Map.of("configName", "no-such-launch-configuration-4711"), "not found");
+            assertError(client, "runLaunchConfiguration", Map.of("configName", "any", "mode", "profile"), "Unknown mode");
+            assertError(client, "step", Map.of("kind", "back"), "Unknown step kind");
+        });
+        withClient(Activator.getDefault().make(EclipseSourceMcpServer.class), "/mcp/eclipse-source", client -> {
+            assertError(client, "organizeImports", Map.of(), "Give either filePath or packageName");
+            assertError(client, "organizeImports", Map.of("filePath", "src/A.java", "packageName", "a"), "not both");
         });
     }
 

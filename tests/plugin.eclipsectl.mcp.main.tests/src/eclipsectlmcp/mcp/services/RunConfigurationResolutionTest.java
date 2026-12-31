@@ -64,7 +64,7 @@ public class RunConfigurationResolutionTest {
             saved.add(type.newInstance(null, prefix + " tests").doSave());
             for (boolean wait : new boolean[] { false, true }) {
                 // No UI or logging services: ambiguity must be handled before either is used.
-                var result = ToolExecution.capture(() -> new EclipseRunService().run(" " + prefix + " ", wait));
+                var result = ToolExecution.capture(() -> new EclipseRunService().runConfiguration(" " + prefix + " ", null, wait));
                 assertTrue(result.isError());
                 String message = (String) result.value();
                 assertTrue(message.contains("Multiple launch configurations match"), message);

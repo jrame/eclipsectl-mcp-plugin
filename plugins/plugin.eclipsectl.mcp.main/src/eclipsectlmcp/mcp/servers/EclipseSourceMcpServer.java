@@ -3,6 +3,7 @@ package eclipsectlmcp.mcp.servers;
 
 import org.eclipse.e4.core.di.annotations.Creatable;
 
+import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.mcp.annotations.McpServer;
 import eclipsectlmcp.mcp.annotations.Tool;
 import eclipsectlmcp.mcp.annotations.ToolParam;
@@ -10,26 +11,25 @@ import eclipsectlmcp.mcp.services.SourceEditingService;
 import jakarta.inject.Inject;
 
 @Creatable
-@McpServer(name = "eclipse-source")
+@McpServer(name = "eclipse-source", description = "Safe edits of Java files by class member. Call readJava first; each write checks that the file has not changed since, organizes the imports and returns the diff and any compilation errors.")
 public class EclipseSourceMcpServer
 {
     @Inject
     private SourceEditingService codeEditingService;
 
-    @Tool(name="organizeImports", description="Organizes imports in a Java file using Eclipse's organize imports mechanism. This removes unused imports, adds missing imports, and sorts them according to project settings. Equivalent to pressing Ctrl+Shift+O in Eclipse.", type="object", idempotent=true)
+    @Tool(name="organizeImports", description="Organizes the imports of one Java file (filePath) or of all Java files of a package (packageName) according to the project settings: removes unused imports, adds missing ones and sorts them. Equivalent to pressing Ctrl+Shift+O in Eclipse.", type="object", idempotent=true)
     public String organizeImports(
-        @ToolParam(name="projectName", description="The name of the project containing the Java file. Optional if file path is unique across projects or starts with /projectName/", required=false) String projectName,
-        @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/", required=true) String filePath)
+        @ToolParam(name="projectName", description="The name of the project containing the file or package. Optional if it is unique across projects or if the file path starts with /projectName/", required=false) String projectName,
+        @ToolParam(name="filePath", description="The path to the Java file relative to the project root (e.g., 'src/com/example/MyClass.java') or absolute path starting with /projectName/. Give either filePath or packageName", required=false) String filePath,
+        @ToolParam(name="packageName", description="The fully qualified package name (e.g., 'com.example.mypackage'), without its subpackages", required=false) String packageName)
     {
-        return codeEditingService.organizeImports(projectName, filePath);
-    }
-
-    @Tool(name="organizeImportsInPackage", description="Organizes imports in all Java files within a package. This is useful for cleaning up imports across multiple files at once.", type="object", idempotent=true)
-    public String organizeImportsInPackage(
-        @ToolParam(name="projectName", description="The name of the project containing the package. Optional if package is unique across projects.", required=false) String projectName,
-        @ToolParam(name="packageName", description="The fully qualified package name (e.g., 'com.example.mypackage')", required=true) String packageName)
-    {
-        return codeEditingService.organizeImportsInPackage(projectName, packageName);
+        boolean inFile = filePath != null && !filePath.isBlank();
+        boolean inPackage = packageName != null && !packageName.isBlank();
+        if (inFile == inPackage) {
+            return ToolExecution.error("Error: Give either filePath or packageName" + (inFile ? ", not both." : "."));
+        }
+        return inFile ? codeEditingService.organizeImports(projectName, filePath)
+                : codeEditingService.organizeImportsInPackage(projectName, packageName);
     }
 
     @Tool(name="formatFile", description="Formats a Java file using Eclipse's formatter settings. This applies proper indentation, spacing, line breaks, and code style according to project-specific or workspace formatter preferences. Equivalent to pressing Ctrl+Shift+F in Eclipse.", type="object", idempotent=true)

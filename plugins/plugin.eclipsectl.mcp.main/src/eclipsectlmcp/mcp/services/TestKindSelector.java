@@ -100,7 +100,7 @@ final class TestKindSelector {
             }
             throw new IllegalArgumentException("Error: Package '" + packageName + "' has JUnit 4 tests in several "
                     + "source folders (" + String.join(", ", folders) + "). A JUnit 4 package launch covers one "
-                    + "source folder: run the classes separately or use runAllTests.");
+                    + "source folder: run the classes separately or the whole project.");
         }
         return withTests.get(0);
     }

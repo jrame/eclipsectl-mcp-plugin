@@ -206,11 +206,11 @@ public class EclipseRunServiceTest {
 
 	@Test
 	public void testRun() throws Exception {
-		// When run() is called with null, it should list all configurations
-		String result = service.run(null, false);
+		// Listing is the job of listLaunchConfigurations: a missing name is an error.
+		var result = eclipsectlmcp.mcp.ToolExecution.capture(() -> service.runConfiguration(null, null, false));
 
-		// Verify the result contains expected information about listing configurations
-		assertTrue(result.contains("Launch Configurations") || result.contains("No launch configurations found"));
+		assertTrue(result.isError());
+		assertTrue(result.value().toString().contains("Use listLaunchConfigurations"), result.value().toString());
 	}
 
     

@@ -151,7 +151,7 @@ public class RefactorServiceTest {
 
     @Test
     public void testRefactorRenameJavaType() throws Exception {
-        assertSuccess(service.refactorRenameJavaType(project.getName(), CALCULATOR, "MathHelper"));
+        assertSuccess(service.refactorRenameType(project.getName(), CALCULATOR, "MathHelper"));
         assertFalse(project.getFile(CALCULATOR).exists(), "Original type file must disappear");
         assertTrue(savedText("src/com/example/MathHelper.java").contains("public class MathHelper"));
         String caller = savedText(CALLER);
@@ -163,7 +163,7 @@ public class RefactorServiceTest {
 
     @Test
     public void testRefactorMoveJavaType() throws Exception {
-        assertSuccess(service.refactorMoveJavaType(project.getName(), STRINGS, "com.example.util"));
+        assertSuccess(service.refactorMoveType(project.getName(), STRINGS, "com.example.util"));
         assertFalse(project.getFile(STRINGS).exists(), "Original type file must disappear");
         assertTrue(savedText("src/com/example/util/StringUtils.java").contains("package com.example.util;"));
         String caller = savedText(CALLER);

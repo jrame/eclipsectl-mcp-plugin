@@ -2,15 +2,12 @@ package eclipsectlmcp.mcp.services;
 
 import eclipsectlmcp.mcp.ToolExecution;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 import org.eclipse.debug.core.DebugPlugin;
 import org.eclipse.debug.core.ILaunch;
 import org.eclipse.debug.core.ILaunchManager;
 import org.eclipse.debug.core.model.IDebugTarget;
-import org.eclipse.debug.core.model.IProcess;
 import org.eclipse.debug.core.model.IStackFrame;
 import org.eclipse.debug.core.model.IThread;
 import org.eclipse.e4.core.di.annotations.Creatable;
@@ -215,89 +212,6 @@ public class DebugContextService extends DebugServiceBase {
 			});
 		} catch (Exception e) {
 			logger.error("Error selecting thread", e);
-			return ToolExecution.error("Error: " + e.getMessage());
-		}
-	}
-
-	/**
-	 * List all active processes (run, debug, coverage modes).
-	 *
-	 * @return Formatted list of active processes
-	 */
-	public String listProcesses() {
-		try {
-			return uiSync.syncCall(() -> {
-				ILaunchManager launchManager = DebugPlugin.getDefault().getLaunchManager();
-				ILaunch[] launches = launchManager.getLaunches();
-
-				List<ProcessInfo> processes = new ArrayList<>();
-
-				// Collect all active processes from all launches
-				for (ILaunch launch : launches) {
-					if (!launch.isTerminated()) {
-						IProcess[] launchProcesses = launch.getProcesses();
-						String configName = launch.getLaunchConfiguration() != null
-								? launch.getLaunchConfiguration().getName()
-								: "Unknown";
-						String mode = launch.getLaunchMode();
-						String launchId = LaunchHistory.id(launch);
-
-						for (IProcess process : launchProcesses) {
-							String label = process.getLabel();
-							boolean isTerminated = process.isTerminated();
-							int exitCode = -1;
-							if (isTerminated) {
-								try {
-									exitCode = process.getExitValue();
-								} catch (Exception e) {
-									// Ignore
-								}
-							}
-
-							processes.add(new ProcessInfo(launchId, configName, mode, label, isTerminated, exitCode));
-						}
-					}
-				}
-
-				if (processes.isEmpty()) {
-					return "No active processes found.";
-				}
-
-				StringBuilder sb = new StringBuilder();
-				sb.append("Active processes (").append(processes.size()).append("):\n\n");
-
-				// Group by mode
-				Map<String, List<ProcessInfo>> byMode = new java.util.LinkedHashMap<>();
-				for (ProcessInfo p : processes) {
-					byMode.computeIfAbsent(p.mode(), k -> new ArrayList<>()).add(p);
-				}
-
-				for (Map.Entry<String, List<ProcessInfo>> entry : byMode.entrySet()) {
-					String mode = entry.getKey();
-					List<ProcessInfo> modeProcesses = entry.getValue();
-
-					sb.append("=== ").append(mode.toUpperCase()).append(" mode (")
-					  .append(modeProcesses.size()).append(") ===\n");
-
-					for (ProcessInfo p : modeProcesses) {
-						sb.append("  - ").append(p.configName());
-						if (!p.label().equals(p.configName())) {
-							sb.append(" [").append(p.label()).append("]");
-						}
-						if (p.isTerminated()) {
-							sb.append(" [terminated, exit: ").append(p.exitCode()).append("]");
-						} else {
-							sb.append(" [running]");
-						}
-						sb.append(" - Launch ID: ").append(p.launchId()).append("\n");
-					}
-					sb.append("\n");
-				}
-
-				return sb.toString();
-			});
-		} catch (Exception e) {
-			logger.error("Error listing processes", e);
 			return ToolExecution.error("Error: " + e.getMessage());
 		}
 	}

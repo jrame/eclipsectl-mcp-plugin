@@ -36,13 +36,49 @@ public class UnitTestService {
     UISynchronizeCallable uiSync;
 
     /**
+     * Runs the tests of a method, a class, a package, a project or the whole workspace: the most precise target given.
+     *
+     * @param projectName Project containing the tests; blank to search every open Java project
+     * @param packageName Package to run; excludes className
+     * @param className Class to run, or several comma-separated TestNG classes
+     * @param methodName Method of className to run
+     * @param timeout Maximum time in seconds to wait for each launch
+     * @param type auto (default), junit4, junit5 or testng; needs a package or class
+     * @param debug Launch in debug mode; needs a package or class
+     * @return A formatted string with test results
+     */
+    public String runTests(String projectName, String packageName, String className, String methodName,
+            Integer timeout, String type, Boolean debug) {
+        boolean inPackage = packageName != null && !packageName.isBlank();
+        boolean inClass = className != null && !className.isBlank();
+        if (inPackage && inClass) {
+            return ToolExecution.error("Error: Give either packageName or className, not both"
+                    + " (className accepts a fully qualified name).");
+        }
+        if (methodName != null && !methodName.isBlank()) {
+            return inClass ? runTestMethod(projectName, className, methodName, timeout, type, debug)
+                    : ToolExecution.error("Error: methodName requires className.");
+        }
+        if (inClass) {
+            return runClassTests(projectName, className, timeout, type, debug);
+        }
+        if (inPackage) {
+            return runPackageTests(projectName, packageName, timeout, type, debug);
+        }
+        if (Boolean.TRUE.equals(debug) || type != null && !type.isBlank() && !type.strip().equalsIgnoreCase("auto")) {
+            return ToolExecution.error("Error: type and debug apply to one package, class or method: add packageName or className.");
+        }
+        return runAllTests(projectName, timeout);
+    }
+
+    /**
      * Runs all tests in a specific project, or in every open Java project of the workspace.
      *
      * @param projectName The project containing the tests; blank for the whole workspace
      * @param timeout Maximum time in seconds to wait for each launch
      * @return A formatted string with test results
      */
-    public String runAllTests(String projectName, Integer timeout) {
+    private String runAllTests(String projectName, Integer timeout) {
         try {
             if (projectName == null || projectName.isBlank()) {
                 List<IJavaProject> projects = openJavaProjects();
@@ -123,11 +159,6 @@ public class UnitTestService {
         }
     }
 
-    /** Runs tests in a package with the auto-detected framework, in run mode. */
-    public String runPackageTests(String projectName, String packageName, Integer timeout) {
-        return runPackageTests(projectName, packageName, timeout, null, null);
-    }
-
     /**
      * Runs tests in a specific package.
      *
@@ -138,7 +169,7 @@ public class UnitTestService {
      * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runPackageTests(String projectName, String packageName, Integer timeout, String type, Boolean debug) {
+    private String runPackageTests(String projectName, String packageName, Integer timeout, String type, Boolean debug) {
         requireText(packageName, "Package name");
         try {
             List<IPackageFragment> fragments = JavaTestTargets.resolvePackageFragments(projectName, packageName);
@@ -162,11 +193,6 @@ public class UnitTestService {
         }
     }
 
-    /** Runs tests for a class with the auto-detected framework, in run mode. */
-    public String runClassTests(String projectName, String className, Integer timeout) {
-        return runClassTests(projectName, className, timeout, null, null);
-    }
-
     /**
      * Runs tests for one class, or several comma-separated TestNG classes. TestNG runs also
      * include the classes providing the groups and methods they depend on, transitively.
@@ -178,7 +204,7 @@ public class UnitTestService {
      * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runClassTests(String projectName, String className, Integer timeout, String type, Boolean debug) {
+    private String runClassTests(String projectName, String className, Integer timeout, String type, Boolean debug) {
         requireText(className, "Class name");
         try {
             List<IType> types = new ArrayList<>();
@@ -196,17 +222,12 @@ public class UnitTestService {
             }
             if (types.size() > 1) {
                 throw new IllegalArgumentException("Error: A JUnit launch runs one class. Run the classes "
-                        + "separately or use runPackageTests.");
+                        + "separately or run their package with packageName.");
             }
             return respond(JUnitTestLauncher.run(uiSync, types.get(0), kind, mode(debug), defaultTimeout(timeout)));
         } catch (Exception e) {
             return failure(e);
         }
-    }
-
-    /** Runs one test method with the auto-detected framework, in run mode. */
-    public String runTestMethod(String projectName, String className, String methodName, Integer timeout) {
-        return runTestMethod(projectName, className, methodName, timeout, null, null);
     }
 
     /**
@@ -221,7 +242,7 @@ public class UnitTestService {
      * @param debug Launch in debug mode so breakpoints suspend the tests
      * @return A formatted string with test results
      */
-    public String runTestMethod(String projectName, String className, String methodName, Integer timeout,
+    private String runTestMethod(String projectName, String className, String methodName, Integer timeout,
             String type, Boolean debug) {
         requireText(className, "Class name");
         requireText(methodName, "Method name");

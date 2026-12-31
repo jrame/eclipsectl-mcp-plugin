@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Timeout;
 
 import eclipsectlmcp.mcp.McpServerFactory;
 import eclipsectlmcp.mcp.ToolExecutor;
-import eclipsectlmcp.mcp.servers.EclipseIntegrationsMcpServer;
-import eclipsectlmcp.mcp.services.CodeAnalysisService;
+import eclipsectlmcp.mcp.servers.EclipseMcpServer;
+import eclipsectlmcp.mcp.services.EclipseProblemService;
 import io.modelcontextprotocol.spec.McpSchema;
 
 @Timeout(15)
@@ -21,12 +21,12 @@ public class CompilationProblemsToolTest
 {
     private McpSchema.CallToolResult invoke(Map<String, Object> args) throws Exception
     {
-        var server = new EclipseIntegrationsMcpServer();
-        var service = EclipseIntegrationsMcpServer.class.getDeclaredField("codeAnalysisService");
+        var server = new EclipseMcpServer();
+        var service = EclipseMcpServer.class.getDeclaredField("eclipseProblemService");
         service.setAccessible(true);
-        service.set(server, new CodeAnalysisService() {
+        service.set(server, new EclipseProblemService() {
             @Override
-            public String getCompilationErrors(String project, String severity, Integer maxResults) {
+            public String getProblems(String project, String file, String severity, Integer maxResults, boolean skipUnknown) {
                 return "Project: " + project + "; severity: " + severity + "; max: " + maxResults;
             }
         });
@@ -36,8 +36,8 @@ public class CompilationProblemsToolTest
         extract.setAccessible(true);
         @SuppressWarnings("unchecked")
         var tools = (List<McpSchema.Tool>) extract.invoke(factory, (Object) executor.getFunctions());
-        var tool = tools.stream().filter(t -> t.name().equals("getCompilationErrors")).findFirst().orElseThrow();
-        assertEquals("integer", ((Map<?, ?>) tool.inputSchema().properties().get("maxResults")).get("type"));
+        var tool = tools.stream().filter(t -> t.name().equals("getProblems")).findFirst().orElseThrow();
+        assertEquals("integer", ((Map<?, ?>) ((Map<?, ?>) tool.inputSchema().get("properties")).get("maxResults")).get("type"));
         Method call = McpServerFactory.class.getDeclaredMethod("executeCallTool", ToolExecutor.class, McpSchema.Tool.class, Map.class);
         call.setAccessible(true);
         return (McpSchema.CallToolResult) call.invoke(factory, executor, tool, args);
@@ -67,7 +67,7 @@ public class CompilationProblemsToolTest
             var result = invoke(Map.of("maxResults", limit));
             assertTrue(result.isError());
             assertTrue(text(result).startsWith(
-                    "Error: argument 'maxResults' for tool 'getCompilationErrors' must be a 32-bit integer, got "), text(result));
+                    "Error: argument 'maxResults' for tool 'getProblems' must be a 32-bit integer, got "), text(result));
         }
     }
 }

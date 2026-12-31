@@ -72,7 +72,7 @@ public class ProjectCreationServiceTest {
         var manager = DebugPlugin.getDefault().getLaunchManager();
         try {
             var service = Activator.getDefault().make(UnitTestService.class);
-            var result = ToolExecution.capture(() -> service.runClassTests(name, "FailingTest", 30));
+            var result = ToolExecution.capture(() -> service.runTests(name, null, "FailingTest", null, 30, null, null));
             success(result);
             String output = result.value().toString();
             String id = output.lines().findFirst().orElseThrow().replaceFirst("^Launch ID: ", "");

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
@@ -113,17 +114,34 @@ final class JavaTestProjects {
                     }
                 }
                 manager.removeLaunch(launch);
-                if (config.exists()) {
-                    config.delete();
-                }
+                delete(config::exists, config::delete);
             }
         }
         for (IProject project : projects.reversed()) {
-            if (project.exists()) {
-                project.delete(true, true, null);
-            }
+            delete(project::exists, () -> project.delete(true, true, null));
         }
         projects.clear();
+    }
+
+    private interface Deletion {
+        void run() throws CoreException;
+    }
+
+    /**
+     * Windows can keep files locked for a moment after the JVM that used them has terminated, and the plugin deletes
+     * its temporary configurations at the same time.
+     */
+    private static void delete(BooleanSupplier exists, Deletion deletion) throws Exception {
+        for (int attempt = 1; exists.getAsBoolean(); attempt++) {
+            try {
+                deletion.run();
+            } catch (CoreException e) {
+                if (attempt == 50) {
+                    throw e;
+                }
+                Thread.sleep(100);
+            }
+        }
     }
 
     private static void folders(IContainer container) throws Exception {

@@ -1,12 +1,14 @@
 
 package eclipsectlmcp.tests.mcp.services;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 
+import org.eclipse.core.resources.ICommand;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IMarker;
@@ -16,10 +18,8 @@ import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspace;
 import org.eclipse.core.resources.IWorkspaceRoot;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
-import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.ILog;
-import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.e4.core.contexts.ContextInjectionFactory;
@@ -36,7 +36,9 @@ import org.osgi.framework.FrameworkUtil;
 import org.osgi.util.tracker.ServiceTracker;
 
 import eclipsectlmcp.Activator;
+import eclipsectlmcp.mcp.ToolExecution;
 import eclipsectlmcp.mcp.services.CodeAnalysisService;
+import eclipsectlmcp.mcp.services.EclipseProblemService;
 
 public class CodeAnalysisServiceTest {
 
@@ -44,6 +46,7 @@ public class CodeAnalysisServiceTest {
     private IProject project;
     private IJavaProject javaProject;
     private CodeAnalysisService service;
+    private EclipseProblemService problems;
     private NullProgressMonitor monitor = new NullProgressMonitor();
     
     @BeforeEach
@@ -68,7 +71,14 @@ public class CodeAnalysisServiceTest {
         desc.setNatureIds(new String[] {JavaCore.NATURE_ID}); // set Java nature
         project.create(desc, monitor);
         project.open(monitor);
-        
+
+        // A nature given at creation does not add its builder, and problems come from the builder
+        IProjectDescription built = project.getDescription();
+        ICommand javaBuilder = built.newCommand();
+        javaBuilder.setBuilderName(JavaCore.BUILDER_ID);
+        built.setBuildSpec(new ICommand[] {javaBuilder});
+        project.setDescription(built, monitor);
+
         // Set up Java project
         javaProject = JavaCore.create(project);
         
@@ -111,6 +121,7 @@ public class CodeAnalysisServiceTest {
         IEclipseContext context = EclipseContextFactory.create();
         context.set(ILog.class, Activator.getDefault().getLog());
         service = ContextInjectionFactory.make(CodeAnalysisService.class, context);
+        problems = ContextInjectionFactory.make(EclipseProblemService.class, context);
     }
     
     @AfterEach
@@ -129,104 +140,119 @@ public class CodeAnalysisServiceTest {
     }
     
     @Test
-    public void testGetMethodCallHierarchy() throws CoreException, InterruptedException {
-        // Test getting call hierarchy for Caller class
-        String result = service.getMethodCallHierarchy(
-                "com.example.Caller", 
-                "callerMethod", 
-                "", 
-                3);
-        
-        // Verify the result contains expected information
-        assertTrue(result.contains("# Call Hierarchy for Method: callerMethod"));
-        
-        // Test getting call hierarchy for Callee class
-        result = service.getMethodCallHierarchy(
-                "com.example.Callee", 
-                "calleeMethod", 
-                "", 
-                3);
-        
-        assertTrue(result.contains("# Call Hierarchy for Method: calleeMethod"));
-        
-        // Depending on the test environment, you might need to check for specific caller information
-        // This can be unreliable in automated tests due to indexing timing
-        // assertTrue(result.contains("callerMethod") && result.contains("Caller"));
+    public void callHierarchyListsTheDirectCallersAndCallees() throws CoreException {
+        String result = service.getCallHierarchy("com.example.Callee", "calleeMethod", "", null);
+        String[] parts = result.split("\n\n");
+        assertEquals(3, parts.length, result);
+        assertTrue(parts[0].contains("calleeMethod"), result);
+        assertTrue(parts[1].startsWith("Callers: 1\n"), result);
+        assertTrue(parts[1].contains("callerMethod"), result);
+        assertTrue(parts[2].startsWith("Methods called: 1\n") && parts[2].contains("println"), result);
+
+        String unused = service.getCallHierarchy("com.example.Caller", "callerMethod", null, 1);
+        assertTrue(unused.contains("Callers: none found"), unused);
+        assertTrue(unused.contains("calleeMethod"), unused);
     }
-    
+
     @Test
-    public void testGetCompilationErrors() throws CoreException, InterruptedException {
-        // Create a class with compilation errors
-        createClassWithErrors();
-        
-        // Refresh the project to detect errors
-        project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
-        
-        // Force a build to generate error markers
-        project.build(IncrementalProjectBuilder.FULL_BUILD, monitor);
-        
-        // Wait for build and marker generation
-        Thread.sleep(1000);
-        
-        // Verify markers were created
-        IMarker[] markers = project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE);
-        System.out.println("Found " + markers.length + " markers");
-        
-        // Test getting compilation errors for the project
-        String result = service.getCompilationErrors(
-                TEST_PROJECT_NAME, 
-                "ALL", 
-                50);
-        
-        System.out.println("Compilation errors result: " + result);
-        
-        // Verify the result contains expected information
-        assertTrue(result.contains("Compilation Problems") || result.contains("Error") || result.contains("No compilation"));
-        
-        // These assertions may be environment-dependent
-        // In some environments, the exact error message might differ
-        assertTrue(result.contains("ERROR") || result.contains("cannot be resolved") || result.contains("Error") || result.contains("Compilation Problems"));
+    public void callHierarchyFollowsTheCallersUpToTheRequestedDepthAndStopsAtRecursion() throws CoreException {
+        createFile("src/com/example/Outer.java", """
+                package com.example;
+                public class Outer {
+                    public void outerMethod() { new Caller().callerMethod(); }
+                    public void first(int n) { if (n > 0) second(n - 1); }
+                    public void second(int n) { first(n); }
+                }
+                """);
+        assertFalse(service.getCallHierarchy("com.example.Callee", "calleeMethod", null, 1).contains("outerMethod"));
+        String two = service.getCallHierarchy("com.example.Callee", "calleeMethod", null, 2);
+        assertTrue(two.contains("Callers (up to 2 levels): 2\n"), two);
+        assertTrue(two.indexOf("callerMethod") < two.indexOf("outerMethod"), two);
+
+        String recursive = service.getCallHierarchy("com.example.Outer", "first", null, 10);
+        assertTrue(recursive.contains("Callers (up to 10 levels): 2\n"), recursive);
     }
-    
+
     @Test
-    public void testGetCompilationErrors_WithSpecificSeverity() throws CoreException, InterruptedException {
-        // Create classes with errors and warnings
+    public void callHierarchyReportsUnknownElements() throws Exception {
+        for (String[] target : new String[][] {{"com.example.Missing", "run"}, {"com.example.Caller", "missing"}}) {
+            var result = ToolExecution.capture(() -> service.getCallHierarchy(target[0], target[1], null, 3));
+            assertTrue(result.isError());
+            assertTrue(result.value().toString().contains("not found"), result.value().toString());
+        }
+    }
+
+    @Test
+    public void problemsAreReadPerProjectFileAndFolder() throws CoreException {
         createClassWithErrors();
         createClassWithWarnings();
-        
-        // Refresh the project to detect issues
-        project.refreshLocal(IResource.DEPTH_INFINITE, monitor);
-        
-        // Force a build to generate markers
         project.build(IncrementalProjectBuilder.FULL_BUILD, monitor);
-        
-        // Wait for build and marker generation
-        Thread.sleep(1000);
-        
-        // Test getting only ERROR severity problems
-        String errorResult = service.getCompilationErrors(
-                TEST_PROJECT_NAME, 
-                "ERROR", 
-                50);
-        
-        System.out.println("ERROR severity result: " + errorResult);
-        
-        // Test getting only WARNING severity problems
-        String warningResult = service.getCompilationErrors(
-                TEST_PROJECT_NAME, 
-                "WARNING", 
-                50);
-        
-        System.out.println("WARNING severity result: " + warningResult);
-        
-        // Verify error result contains errors
-        assertTrue(errorResult.contains("ERROR") || errorResult.contains("No compilation problems found"));
-        
-        // Verify warning result contains warnings or indicates no warnings found
-        // This is more environment-dependent as some JDKs might not generate warnings for our example
-        assertTrue(warningResult.contains("WARNING") || warningResult.contains("No compilation problems found"));
+        int errors = 0;
+        for (IMarker marker : project.findMarkers(IMarker.PROBLEM, true, IResource.DEPTH_INFINITE)) {
+            if (marker.getAttribute(IMarker.SEVERITY, -1) == IMarker.SEVERITY_ERROR) errors++;
+        }
+        assertEquals(1, errors);
+
+        // Each marker is counted once, and the errors are the default.
+        String inProject = problems.getProblems(TEST_PROJECT_NAME, null, null, null, false);
+        assertTrue(inProject.startsWith("Problems in /" + TEST_PROJECT_NAME + ": 1 errors, "), inProject);
+        assertEquals(1, inProject.split("ERROR /", -1).length - 1, inProject);
+        assertTrue(inProject.contains("ERROR /" + TEST_PROJECT_NAME + "/src/com/example/ErrorClass.java:6 - undefinedVariable"), inProject);
+        assertTrue(inProject.contains("\n    > System.out.println(undefinedVariable);\n"), inProject);
+        assertFalse(inProject.contains("WARNING /"), inProject);
+
+        String inFile = problems.getProblems(TEST_PROJECT_NAME, "src/com/example/WarningClass.java", "error", 5, false);
+        assertTrue(inFile.contains(": 0 errors, ") && inFile.endsWith("No problem matches severity 'error'."), inFile);
+        String warnings = problems.getProblems(null, "/" + TEST_PROJECT_NAME + "/src/com/example/WarningClass.java", "WARNING", 5, false);
+        assertTrue(warnings.contains("WARNING /" + TEST_PROJECT_NAME + "/src/com/example/WarningClass.java:6 - "), warnings);
+        String inFolder = problems.getProblems(TEST_PROJECT_NAME, "src/com", "all", 1, false);
+        assertTrue(inFolder.contains("Showing 1 of ") && inFolder.contains("ERROR /"), inFolder);
+        assertTrue(problems.getProblems(null, null, null, 500, true).contains("ErrorClass.java:6"));
     }
-    
+
+    @Test
+    public void unknownProblemScopesAreErrors() throws Exception {
+        assertProblemError("Error: File not found in project '" + TEST_PROJECT_NAME + "': src/Missing.java", TEST_PROJECT_NAME, "src/Missing.java", null);
+        assertProblemError("Error: Project 'NoSuchProject4711' not found.", "NoSuchProject4711", null, null);
+        assertProblemError("Error: Unknown severity 'fatal'. Use 'error', 'warning', 'info' or 'all'.", null, null, "fatal");
+        project.close(monitor);
+        assertProblemError("Error: Project '" + TEST_PROJECT_NAME + "' is closed.", TEST_PROJECT_NAME, null, null);
+        project.open(monitor);
+    }
+
+    @Test
+    public void problemsOfAnotherProjectAreNotReadThroughProjectName() throws Exception {
+        createClassWithErrors();
+        project.build(IncrementalProjectBuilder.FULL_BUILD, monitor);
+        IProject other = project.getWorkspace().getRoot().getProject("OtherProblemsProject");
+        other.create(monitor);
+        try {
+            other.open(monitor);
+            String file = "/" + TEST_PROJECT_NAME + "/src/com/example/ErrorClass.java";
+            String relative = file.substring(TEST_PROJECT_NAME.length() + 2);
+            for (String path : new String[] { file, "/" + TEST_PROJECT_NAME + "/src", relative, "../" + TEST_PROJECT_NAME + "/src",
+                    "ErrorClass.java", project.getFile(relative).getLocation().toOSString() }) {
+                assertProblemError("Error: File not found in project '" + other.getName() + "': " + path, other.getName(), path, null);
+            }
+            assertProblemError("Error: Project 'NoSuchProject4711' not found.", "NoSuchProject4711", file, null);
+
+            // The same paths are read when the project matches or is omitted.
+            for (String name : new String[] { TEST_PROJECT_NAME, " " + TEST_PROJECT_NAME + " ", null }) {
+                assertTrue(problems.getProblems(name, file, null, null, false).startsWith("Problems in " + file + ": 1 errors, "), name);
+            }
+            assertTrue(problems.getProblems(null, "/", null, null, false).startsWith("Problems in all open projects: "));
+            assertTrue(problems.getProblems(TEST_PROJECT_NAME, "/", null, null, false).startsWith("Problems in /" + TEST_PROJECT_NAME + ": "));
+        } finally {
+            other.delete(true, true, monitor);
+        }
+    }
+
+    private void assertProblemError(String expected, String projectName, String filePath, String severity) throws Exception {
+        var result = ToolExecution.capture(() -> problems.getProblems(projectName, filePath, severity, null, false));
+        assertTrue(result.isError(), String.valueOf(result.value()));
+        assertEquals(expected, result.value());
+    }
+
     private void createPackageStructure() throws CoreException {
         // Create package folders
         IFolder comFolder = project.getFolder("src/com");

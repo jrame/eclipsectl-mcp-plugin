@@ -247,11 +247,12 @@ public class GenerateToolCatalog {
              .append("Hints are the advertised MCP tool annotations: read-only, destructive or non-destructive, idempotent, open-world.\n")
              .append("Read-only tools are always advertised as non-destructive and idempotent.\n\n")
              .append("| Server | Version | Tools | Description |\n| --- | --- | ---: | --- |\n");
-        var summary = new StringBuilder("| Server | Tools |\n| --- | ---: |\n");
+        var summary = new StringBuilder("| Server | Tools | Purpose |\n| --- | ---: | --- |\n");
         for (var s : servers) {
             index.append("| [").append(s.name()).append("](mcp-tools/").append(s.name()).append(".md) | ").append(md(s.version())).append(" | ")
                     .append(s.tools().size()).append(" | ").append(md(s.description())).append(" |\n");
-            summary.append("| [").append(s.name()).append("](docs/mcp-tools/").append(s.name()).append(".md) | ").append(s.tools().size()).append(" |\n");
+            summary.append("| [").append(s.name()).append("](docs/mcp-tools/").append(s.name()).append(".md) | ").append(s.tools().size())
+                    .append(" | ").append(md(s.description())).append(" |\n");
             var page = new StringBuilder(NOTICE + "# " + s.name() + "\n\n[All servers](../mcp-tools.md)\n\nVersion: " + md(s.version()) + ". Tools: " + s.tools().size() + ".\n\n");
             if (!s.description().isEmpty()) page.append(md(s.description())).append("\n\n");
             for (var t : s.tools()) {

@@ -99,7 +99,7 @@ public class JUnitLaunchTest {
 
     @Test void classRunExecutesEveryMethodAndCountsTheFailure() throws Exception {
         String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
-        String output = run(() -> service.runClassTests(name, "CalcTest", 60));
+        String output = run(() -> service.runTests(name, null, "CalcTest", null, 60, null, null));
         assertSummary(output, 3, 2, 1);
         assertEquals(List.of("calc.CalcTest#alsoPasses", "calc.CalcTest#fails", "calc.CalcTest#passes"),
                 executed(output));
@@ -110,11 +110,11 @@ public class JUnitLaunchTest {
 
     @Test void methodRunExecutesOnlyTheRequestedMethod() throws Exception {
         String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
-        String passing = run(() -> service.runTestMethod(name, "calc.CalcTest", "passes", 60));
+        String passing = run(() -> service.runTests(name, null, "calc.CalcTest", "passes", 60, null, null));
         assertSummary(passing, 1, 1, 0);
         assertEquals(List.of("calc.CalcTest#passes"), executed(passing));
 
-        String failing = run(() -> service.runTestMethod(null, "CalcTest", "fails", 60, "junit5", false));
+        String failing = run(() -> service.runTests(null, null, "CalcTest", "fails", 60, "junit5", false));
         assertSummary(failing, 1, 0, 1);
         assertEquals(List.of("calc.CalcTest#fails"), executed(failing));
         assertNotEquals(launchId(passing), launchId(failing));
@@ -125,25 +125,25 @@ public class JUnitLaunchTest {
         String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src",
                 Map.of("src/calc/OverloadTest.java", OVERLOAD_TEST));
         var ambiguous = assertThrows(IllegalArgumentException.class,
-                () -> service.runTestMethod(name, "OverloadTest", "check", 60));
+                () -> service.runTests(name, null, "OverloadTest", "check", 60, null, null));
         assertTrue(ambiguous.getMessage().contains("check()") && ambiguous.getMessage().contains("check(int)"),
                 ambiguous.getMessage());
         var missing = assertThrows(IllegalArgumentException.class,
-                () -> service.runTestMethod(name, "OverloadTest", "check(String)", 60));
+                () -> service.runTests(name, null, "OverloadTest", "check(String)", 60, null, null));
         assertTrue(missing.getMessage().contains("Available: check(), check(int)"), missing.getMessage());
 
-        String parameterized = run(() -> service.runTestMethod(name, "OverloadTest", "check(int)", 60));
+        String parameterized = run(() -> service.runTests(name, null, "OverloadTest", "check(int)", 60, null, null));
         assertSummary(parameterized, 2, 2, 0);
         assertFalse(parameterized.contains("#other"), parameterized);
 
-        String noArgument = run(() -> service.runTestMethod(name, "OverloadTest", "check()", 60));
+        String noArgument = run(() -> service.runTests(name, null, "OverloadTest", "check()", 60, null, null));
         assertSummary(noArgument, 1, 1, 0);
 
-        String nestedMethod = run(() -> service.runTestMethod(name, "calc.OverloadTest.Inner", "innerOk", 60));
+        String nestedMethod = run(() -> service.runTests(name, null, "calc.OverloadTest.Inner", "innerOk", 60, null, null));
         assertSummary(nestedMethod, 1, 1, 0);
         assertEquals(List.of("calc.OverloadTest.Inner#innerOk"), executed(nestedMethod));
 
-        String nestedClass = run(() -> service.runClassTests(name, "calc.OverloadTest.Inner", 60));
+        String nestedClass = run(() -> service.runTests(name, null, "calc.OverloadTest.Inner", null, 60, null, null));
         assertSummary(nestedClass, 2, 2, 0);
         assertEquals(List.of("calc.OverloadTest.Inner#innerOk", "calc.OverloadTest.Inner#innerOther"),
                 executed(nestedClass));
@@ -167,12 +167,12 @@ public class JUnitLaunchTest {
                 "package shop.sub; public class SubTest { @org.junit.jupiter.api.Test void nested() { } }",
                 "src/test/java/other/OtherTest.java",
                 "package other; public class OtherTest { @org.junit.jupiter.api.Test void elsewhere() { } }"));
-        String output = run(() -> service.runPackageTests(name, "shop", 60));
+        String output = run(() -> service.runTests(name, "shop", null, null, 60, null, null));
         assertSummary(output, 4, 3, 1);
         assertEquals(List.of("shop.PriceTest#doubles", "shop.PriceTest#wrong", "shop.TaxTest#taxed",
                 "shop.sub.SubTest#nested"), executed(output));
 
-        String project = run(() -> service.runAllTests(name, 60));
+        String project = run(() -> service.runTests(name, null, null, null, 60, null, null));
         assertSummary(project, 5, 4, 1);
         assertEquals(List.of("other.OtherTest#elsewhere", "shop.PriceTest#doubles", "shop.PriceTest#wrong",
                 "shop.TaxTest#taxed", "shop.sub.SubTest#nested"), executed(project));
@@ -191,17 +191,17 @@ public class JUnitLaunchTest {
                             @Test public void broken() { fail("junit4 failure marker"); }
                         }
                         """));
-        String pkg = run(() -> service.runPackageTests(name, "legacy", 60));
+        String pkg = run(() -> service.runTests(name, "legacy", null, null, 60, null, null));
         assertSummary(pkg, 2, 1, 1);
         assertEquals(List.of("legacy.LegacyTest#broken", "legacy.LegacyTest#one"), executed(pkg));
         assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(pkg));
 
-        String method = run(() -> service.runTestMethod(name, "LegacyTest", "one", 60, "junit4", false));
+        String method = run(() -> service.runTests(name, null, "LegacyTest", "one", 60, "junit4", false));
         assertSummary(method, 1, 1, 0);
         assertEquals(List.of("legacy.LegacyTest#one"), executed(method));
         assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(method));
 
-        String project = run(() -> service.runAllTests(name, 60));
+        String project = run(() -> service.runTests(name, null, null, null, 60, null, null));
         assertSummary(project, 2, 1, 1);
         assertEquals(JUnitLaunchConfigurations.JUNIT4_TEST_KIND, testKind(project));
     }
@@ -240,9 +240,25 @@ public class JUnitLaunchTest {
                 "legacy.LegacyTest#broken", "legacy.LegacyTest#one"), executed(output));
     }
 
+    @Test void incompleteOrContradictoryTargetsAreRefusedBeforeLaunching() throws Exception {
+        refused("Error: Give either packageName or className, not both", null, "shop", "PriceTest", null, null, null);
+        refused("Error: methodName requires className.", null, "shop", null, "doubles", null, null);
+        refused("Error: type and debug apply to one package, class or method", "app", null, null, null, "junit5", null);
+        refused("Error: type and debug apply to one package, class or method", null, null, " ", null, "auto", true);
+        assertTrue(configurations.isEmpty(), "nothing was launched");
+    }
+
+    private void refused(String expected, String project, String packageName, String className, String method,
+            String type, Boolean debug) throws Exception {
+        var result = ToolExecution.capture(
+                () -> service.runTests(project, packageName, className, method, 30, type, debug));
+        assertTrue(result.isError(), String.valueOf(result.value()));
+        assertTrue(String.valueOf(result.value()).startsWith(expected), String.valueOf(result.value()));
+    }
+
     @Test void aProjectWithoutTestFrameworkIsAnExplicitError() throws Exception {
         IJavaProject plain = projects.create("src", Map.of("src/app/App.java", "package app; public class App { }"));
-        var result = ToolExecution.capture(() -> service.runAllTests(plain.getElementName(), 30));
+        var result = ToolExecution.capture(() -> service.runTests(plain.getElementName(), null, null, null, 30, null, null));
         assertTrue(result.isError(), String.valueOf(result.value()));
         assertEquals("Error: No tests run in project '" + plain.getElementName()
                 + "': no JUnit or TestNG library on the classpath.", result.value());
@@ -261,7 +277,7 @@ public class JUnitLaunchTest {
                     @Test void c_neverRuns() { }
                 }
                 """));
-        var result = ToolExecution.capture(() -> service.runClassTests(name, "ExitTest", 60));
+        var result = ToolExecution.capture(() -> service.runTests(name, null, "ExitTest", null, 60, null, null));
         String output = String.valueOf(result.value());
         assertTrue(result.isError(), output);
         launchId(output);
@@ -277,7 +293,7 @@ public class JUnitLaunchTest {
                     @org.junit.jupiter.api.Test void sleeps() throws Exception { Thread.sleep(120_000); }
                 }
                 """));
-        var result = ToolExecution.capture(() -> service.runClassTests(name, "SlowTest", 3));
+        var result = ToolExecution.capture(() -> service.runTests(name, null, "SlowTest", null, 3, null, null));
         String output = String.valueOf(result.value());
         assertTrue(result.isError(), output);
         assertTrue(output.startsWith("Error: Test execution timed out after 3 seconds.\nLaunch ID: "), output);
@@ -288,9 +304,9 @@ public class JUnitLaunchTest {
         String name = project(JUnitCore.JUNIT5_CONTAINER_PATH, "src", Map.of("src/calc/CalcTest.java", CALC_TEST));
         List<String> outputs = new ArrayList<>();
         for (int i = 0; i < 3; i++) {
-            outputs.add(run(() -> service.runTestMethod(name, "calc.CalcTest", "passes", 60)));
+            outputs.add(run(() -> service.runTests(name, null, "calc.CalcTest", "passes", 60, null, null)));
         }
-        outputs.add(run(() -> service.runClassTests(name, "CalcTest", 60)));
+        outputs.add(run(() -> service.runTests(name, null, "CalcTest", null, 60, null, null)));
         for (String output : outputs) {
             ILaunch launch = launch(launchId(output));
             ILaunchConfiguration configuration = configurations.get(launch);
@@ -312,7 +328,7 @@ public class JUnitLaunchTest {
                     @org.junit.jupiter.api.Test void sleeps() throws Exception { Thread.sleep(120_000); }
                 }
                 """));
-        String output = String.valueOf(ToolExecution.capture(() -> service.runClassTests(name, "SlowTest", 3)).value());
+        String output = String.valueOf(ToolExecution.capture(() -> service.runTests(name, null, "SlowTest", null, 3, null, null)).value());
         Matcher id = Pattern.compile("^Launch ID: (\\S+)$", Pattern.MULTILINE).matcher(output);
         assertTrue(id.find(), output);
         ILaunch launch = launch(id.group(1));

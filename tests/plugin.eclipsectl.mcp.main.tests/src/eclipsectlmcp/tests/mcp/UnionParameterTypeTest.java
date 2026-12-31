@@ -53,17 +53,17 @@ public class UnionParameterTypeTest
         var tools = (List<McpSchema.Tool>) extract.invoke(new McpServerFactory(), (Object) executor.getFunctions());
         int checked = 0;
         for (var tool : tools) {
-            var property = (Map<?, ?>) tool.inputSchema().properties().get("fileNamePatterns");
+            var property = (Map<?, ?>) ((Map<?, ?>) tool.inputSchema().get("properties")).get("fileNamePatterns");
             if (property == null) continue;
             assertEquals(List.of("string", "array"), property.get("type"), tool.name());
             assertEquals(Map.of("type", "string"), property.get("items"), tool.name());
             assertNotNull(property.get("description"), tool.name());
             checked++;
         }
-        assertEquals(4, checked, "fileSearch, fileSearchRegExp, findFiles and searchAndReplace");
+        assertEquals(3, checked, "searchText, findFiles and searchAndReplace");
         // The SDK serializes the properties map as is, so a client receives "type": ["string", "array"].
-        var json = new io.modelcontextprotocol.json.jackson.JacksonMcpJsonMapperSupplier().get()
-                .writeValueAsString(tools.stream().filter(t -> t.name().equals("fileSearch")).findFirst().orElseThrow());
+        var json = new io.modelcontextprotocol.json.jackson2.JacksonMcpJsonMapperSupplier().get()
+                .writeValueAsString(tools.stream().filter(t -> t.name().equals("searchText")).findFirst().orElseThrow());
         assertTrue(json.contains("\"fileNamePatterns\":{\"type\":[\"string\",\"array\"],\"items\":{\"type\":\"string\"}"), json);
     }
 
