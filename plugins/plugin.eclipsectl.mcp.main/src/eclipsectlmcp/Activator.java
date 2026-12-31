@@ -10,6 +10,7 @@ import org.eclipse.ui.PlatformUI;
 import org.eclipse.ui.plugin.AbstractUIPlugin;
 import org.osgi.framework.BundleContext;
 
+import eclipsectlmcp.mcp.ToolProgress;
 import eclipsectlmcp.mcp.ToolThreadPool;
 import eclipsectlmcp.mcp.services.LaunchHistory;
 import eclipsectlmcp.mcp.services.LaunchLogRegistry;
@@ -37,6 +38,7 @@ public class Activator extends AbstractUIPlugin
     public void stop(BundleContext context) throws Exception
     {
         ToolThreadPool.shutdown();
+        ToolProgress.shutdown();
         // Close the launch logs, then delete the temporary test configurations no running launch uses.
         LaunchLogRegistry.getInstance().shutdown();
         TemporaryLaunchConfigurations.getInstance().stop();

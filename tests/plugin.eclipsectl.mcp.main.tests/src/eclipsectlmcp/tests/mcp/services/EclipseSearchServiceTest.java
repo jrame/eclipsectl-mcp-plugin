@@ -376,6 +376,196 @@ public class EclipseSearchServiceTest {
 		assertTrue(unknown.value().toString().contains("declares: save(String). It inherits: save(int); save(long)"), unknown.value().toString());
 	}
 
+	@Test
+	public void genericParameterTypesSelectOneOverload() throws Exception {
+		createFolders("src/other", "src/model", "src/org", "src/org/model");
+		createFile("src/other/List.java", "package other;\n\npublic class List<T> {}\n");
+		createFile("src/model/Item.java", "package model;\n\npublic class Item {}\n");
+		createFile("src/org/model/Item.java", "package org.model;\n\npublic class Item {}\n");
+		createFile("src/com/example/Lists.java", """
+				package com.example;
+
+				import java.util.List;
+
+				public abstract class Lists<T> {
+				    void many(List<String> x) {}
+				    void many(other.List<String> x) {}
+				    abstract void each(List<T> x);
+				    abstract void each(other.List<T> x);
+				    <U> void all(List<U>[] x) {}
+				    <U> void all(other.List<U>[] x) {}
+				    void item(model.Item x) {}
+				    void item(org.model.Item x) {}
+				}
+				""");
+		createFile("src/com/example/TextLists.java", """
+				package com.example;
+
+				public class TextLists extends Lists<String> {
+				    @Override void each(java.util.List<String> x) {}
+				    @Override void each(other.List<String> x) {}
+				}
+				""");
+		createFile("src/com/example/ListUses.java", """
+				package com.example;
+
+				public class ListUses {
+				    void a(Lists<Long> lists, java.util.List<String> list) { lists.many(list); }
+				    void b(Lists<Long> lists, other.List<String> otherList) { lists.many(otherList); }
+				    void c(Lists<Long> lists, java.util.List<Long> list) { lists.each(list); }
+				    void d(Lists<Long> lists, other.List<Long> otherList) { lists.each(otherList); }
+				    void e(TextLists texts, java.util.List<String> list) { texts.each(list); }
+				    void f(TextLists texts, other.List<String> otherList) { texts.each(otherList); }
+				    void g(Lists<Long> lists, java.util.List<Long>[] array) { lists.all(array); }
+				    void h(Lists<Long> lists, other.List<Long>[] otherArray) { lists.all(otherArray); }
+				    void i(Lists<Long> lists, model.Item item) { lists.item(item); }
+				    void j(Lists<Long> lists, org.model.Item orgItem) { lists.item(orgItem); }
+				}
+				""");
+
+		assertOnlyReference("com.example.Lists.many(java.util.List<String>)", "lists.many(list)");
+		assertOnlyReference("com.example.Lists.many(other.List<String>)", "lists.many(otherList)");
+		assertOnlyReference("com.example.Lists.all(java.util.List<U>[])", "lists.all(array)");
+		assertOnlyReference("com.example.Lists.all(other.List[])", "lists.all(otherArray)");
+		// The calls of an implementation count, although its type argument differs.
+		assertReferences("com.example.Lists.each(java.util.List<T>)", "lists.each(list)", "texts.each(list)");
+		assertReferences("com.example.Lists.each(other.List<T>)", "lists.each(otherList)", "texts.each(otherList)");
+		// Not a suffix of the package: org.model.Item is another type.
+		assertOnlyReference("com.example.Lists.item(model.Item)", "lists.item(item)");
+		assertOnlyReference("com.example.Lists.item(org.model.Item)", "lists.item(orgItem)");
+	}
+
+	@Test
+	public void inheritedParameterTypesUseTheTypeArgumentsOfTheSubtype() throws Exception {
+		createFile("src/com/example/Store.java", """
+				package com.example;
+
+				public class Store<K, V> {
+				    void save(V arg) {}
+				    void put(java.util.Map<K, V> map, V[] values) {}
+				    void load(K key) {}
+				}
+				""");
+		createFile("src/com/example/NamedStore.java", "package com.example;\n\npublic class NamedStore<V> extends Store<String, V> {}\n");
+		createFile("src/com/example/DateStore.java", """
+				package com.example;
+
+				public class DateStore extends NamedStore<java.sql.Date> implements java.util.Comparator<java.sql.Date> {
+				    void save(int n) {}
+				    @Override void load(String key) {}
+				    @Override public int compare(java.sql.Date a, java.sql.Date b) { return 0; }
+				}
+				""");
+		createFile("src/com/example/StoreUses.java", """
+				package com.example;
+
+				public class StoreUses {
+				    void a(DateStore store, java.sql.Date date) { store.save(date); }
+				    void b(DateStore store) { store.save(1); }
+				    void c(DateStore store, java.sql.Date[] dates) { store.put(null, dates); }
+				    void d(DateStore store) { store.load("key"); }
+				}
+				""");
+
+		String inherited = assertOnlyReference("com.example.DateStore.save(java.sql.Date)", "store.save(date)");
+		assertTrue(inherited.contains("(inherited from com.example.Store, "), inherited);
+		assertOnlyReference("com.example.DateStore.save(Date)", "store.save(date)");
+		assertOnlyReference("com.example.DateStore.put(java.util.Map<String, Date>, java.sql.Date[])", "store.put(null, dates)");
+		// The overridden declaration is not inherited.
+		String own = assertOnlyReference("com.example.DateStore.load(String)", "store.load(\"key\")");
+		assertTrue(!own.contains("inherited"), own);
+
+		for (String wrong : new String[] { "java.util.Date", "String", "Object" }) {
+			var unknown = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "com.example.DateStore.save(" + wrong + ")"));
+			assertTrue(unknown.isError(), wrong);
+			assertTrue(unknown.value().toString().contains("declares: save(int). It inherits: save(Date)"), unknown.value().toString());
+		}
+		// Library types too.
+		String library = references("method", "java.util.Properties.putAll(java.util.Map)");
+		assertTrue(!library.startsWith("Error"), library.substring(0, Math.min(300, library.length())));
+	}
+
+	@Test
+	public void simpleTypeNamesSelectAllInheritedOverloads() throws Exception {
+		createFile("src/com/example/DateParent.java", """
+				package com.example;
+
+				public class DateParent {
+				    void test(java.util.Date date) {}
+				    void test(java.sql.Date date) {}
+				    void mixed(java.util.Date date) {}
+				}
+				""");
+		createFile("src/com/example/DateChild.java", """
+				package com.example;
+
+				public class DateChild extends DateParent {
+				    void test(int n) {}
+				    void mixed(java.sql.Date date) {}
+				}
+				""");
+		createFile("src/com/example/DateChildUses.java", """
+				package com.example;
+
+				public class DateChildUses {
+				    void a(DateChild child, java.util.Date date) { child.test(date); }
+				    void b(DateChild child, java.sql.Date sqlDate) { child.test(sqlDate); }
+				    void c(DateChild child, java.util.Date date) { child.mixed(date); }
+				    void d(DateChild child, java.sql.Date sqlDate) { child.mixed(sqlDate); }
+				}
+				""");
+
+		String both = assertReferences("com.example.DateChild.test(Date)", "child.test(date)", "child.test(sqlDate)");
+		assertTrue(both.contains("(2 overloads; qualify the parameter types to select one) (inherited from com.example.DateParent, "), both);
+		String one = assertOnlyReference("com.example.DateChild.test(java.sql.Date)", "child.test(sqlDate)");
+		assertTrue(!one.contains("overloads"), one);
+		// One overload is declared, the other inherited.
+		String mixed = assertReferences("com.example.DateChild.mixed(Date)", "child.mixed(date)", "child.mixed(sqlDate)");
+		assertTrue(mixed.contains("(2 overloads; qualify the parameter types to select one) (partly inherited from com.example.DateParent, "), mixed);
+		assertOnlyReference("com.example.DateChild.mixed(java.sql.Date)", "child.mixed(sqlDate)");
+		assertOnlyReference("com.example.DateChild.mixed(java.util.Date)", "child.mixed(date)");
+	}
+
+	@Test
+	public void packagePrivateMethodsAreNotInheritedThroughAnotherPackage() throws Exception {
+		createFolders("src/other");
+		createFile("src/com/example/Base.java", """
+				package com.example;
+
+				public class Base {
+				    void hidden(String s) {}
+				    protected void open(String s) {}
+				}
+				""");
+		createFile("src/other/Middle.java", "package other;\n\npublic class Middle extends com.example.Base {}\n");
+		createFile("src/com/example/Far.java",
+				"package com.example;\n\npublic class Far extends other.Middle {\n    void hidden(int n) {}\n    void open(int n) {}\n}\n");
+		createFile("src/com/example/Near.java", "package com.example;\n\npublic class Near extends Base {\n    void hidden(int n) {}\n}\n");
+		createFile("src/com/example/FarUses.java", """
+				package com.example;
+
+				public class FarUses {
+				    void a(Far far) { far.open("far"); }
+				    void b(Near near) { near.hidden("near"); }
+				}
+				""");
+
+		assertOnlyReference("com.example.Far.open(String)", "far.open(\"far\")");
+		assertOnlyReference("com.example.Near.hidden(String)", "near.hidden(\"near\")");
+		var hidden = eclipsectlmcp.mcp.ToolExecution.capture(() -> references("method", "com.example.Far.hidden(String)"));
+		assertTrue(hidden.isError(), hidden.value().toString());
+		assertTrue(hidden.value().toString().endsWith("declares: hidden(int)"), hidden.value().toString());
+	}
+
+	private static String assertReferences(String method, String... expected) {
+		String result = references("method", method);
+		assertTrue(result.startsWith("References Found: " + expected.length + "\n"), method + ":\n" + result);
+		for (String use : expected) {
+			assertTrue(result.contains(use), method + ":\n" + result);
+		}
+		return result;
+	}
+
 	private static String assertOnlyReference(String method, String expected) {
 		String result = references("method", method);
 		assertTrue(result.startsWith("References Found: 1\n") && result.contains(expected), method + ":\n" + result);
@@ -408,6 +598,12 @@ public class EclipseSearchServiceTest {
 		String result = EclipseSearchService.openType("a");
 		assertTrue(result.contains("[Showing the first " + EclipseSearchService.MAX_TYPES + " types"), result.substring(0, Math.min(300, result.length())));
 		assertTrue(result.lines().filter(line -> line.contains(" - ")).count() <= EclipseSearchService.MAX_TYPES);
+	}
+
+	private void createFolders(String... paths) throws CoreException {
+		for (String path : paths) {
+			project.getFolder(path).create(IResource.NONE, true, monitor);
+		}
 	}
 
 	private IFile createFile(String path, String content) throws CoreException {

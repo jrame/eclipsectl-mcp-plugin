@@ -12,10 +12,31 @@ import org.eclipse.jdt.core.Signature;
  * Selects one method of a type from its name and an optional, human-readable parameter list such as
  * {@code "String, int"}, {@code "(java.util.List<String>)"} or {@code "()"}. JDT type signatures
  * ({@code "QString;,I"}) are still accepted. Parameter types match on their erasure: a simple name matches the type in
- * any package, a qualified name only that type.
+ * any package, a qualified name only that type. A nested type can be given without its package, as {@code Map.Entry}.
  */
 public final class JavaMethodLookup
 {
+    /**
+     * The erased name of a type. The package is kept apart: {@code model.Item} is not {@code org.model.Item}, whereas
+     * {@code Map.Entry} is {@code java.util.Map.Entry}.
+     *
+     * @param packageName empty for the default package and for primitive types
+     * @param name the name in the package, with the enclosing types and the array brackets
+     */
+    record TypeName(String packageName, String name)
+    {
+        String qualified()
+        {
+            return packageName.isEmpty() ? name : packageName + "." + name;
+        }
+
+        /** Whether a normalized name, simple or qualified, designates this type. */
+        boolean matches(String wanted)
+        {
+            return qualified().equals(wanted) || endsWithName(name, wanted);
+        }
+    }
+
     private JavaMethodLookup() { }
 
     /**
@@ -107,55 +128,71 @@ public final class JavaMethodLookup
             return false;
         for (int i = 0; i < actual.length; i++)
         {
-            if (!matches(method.getDeclaringType(), Signature.getTypeErasure(actual[i]), normalize(requested.get(i))))
+            if (!matches(method, Signature.getTypeErasure(actual[i]), normalize(requested.get(i))))
                 return false;
         }
         return true;
     }
 
-    private static boolean matches(IType context, String signature, String wanted) throws JavaModelException
+    private static boolean matches(IMethod method, String signature, String wanted) throws JavaModelException
     {
         String declared = normalize(Signature.toString(signature));
         if (declared.equals(wanted))
             return true;
         if (!wanted.contains("."))
             return simpleName(declared).equals(wanted);
-        List<String> resolved = resolvedNames(context, signature);
+        List<TypeName> resolved = resolvedNames(method, signature);
         if (resolved.isEmpty()) // Not on the classpath: compare what the source says.
             return endsWithName(declared, wanted) || endsWithName(wanted, declared);
-        return resolved.stream().anyMatch(name -> endsWithName(name, wanted));
+        return resolved.stream().anyMatch(name -> name.matches(wanted));
     }
 
     /**
-     * The qualified names a type signature can stand for in the source of {@code context}, usually one: source code names
+     * The types a parameter type signature can stand for in the source of {@code method}, usually one: source code names
      * most types through an import. Empty when the type is unknown, or is a type variable.
      */
-    static List<String> resolvedNames(IType context, String signature) throws JavaModelException
+    static List<TypeName> resolvedNames(IMethod method, String signature) throws JavaModelException
     {
-        String declared = normalize(Signature.toString(Signature.getTypeErasure(signature)));
-        if (Signature.getElementType(signature).charAt(0) != Signature.C_UNRESOLVED)
-            return List.of(declared);
+        String erasure = Signature.getTypeErasure(signature);
+        String declared = normalize(Signature.toString(erasure));
         int brackets = declared.indexOf('[');
         String suffix = brackets < 0 ? "" : declared.substring(brackets);
-        String[][] resolved = context.resolveType(brackets < 0 ? declared : declared.substring(0, brackets));
-        List<String> names = new ArrayList<>();
+        String element = brackets < 0 ? declared : declared.substring(0, brackets);
+        switch (Signature.getElementType(erasure).charAt(0))
+        {
+            case Signature.C_RESOLVED:
+                String packageName = Signature.getSignatureQualifier(Signature.getElementType(erasure));
+                return List.of(packageName.isEmpty() ? new TypeName("", declared)
+                        : new TypeName(packageName, declared.substring(packageName.length() + 1)));
+            case Signature.C_UNRESOLVED:
+                break;
+            case Signature.C_TYPE_VARIABLE:
+                return List.of();
+            default:
+                return List.of(new TypeName("", declared));
+        }
+        if (isTypeVariable(method, element))
+            return List.of();
+        String[][] resolved = method.getDeclaringType().resolveType(element);
+        List<TypeName> names = new ArrayList<>();
         for (String[] name : resolved == null ? new String[0][] : resolved)
-            names.add((name[0].isEmpty() ? "" : name[0] + ".") + name[1] + suffix);
+            names.add(new TypeName(name[0], name[1].replace('$', '.') + suffix));
         return names;
     }
 
-    /** Whether two methods have the same name and parameter types with the same simple names, such as two Date types. */
-    static boolean sameSimpleNames(IMethod one, IMethod other)
+    /** Whether a name in the source of a method is one of its type parameters, or of its enclosing types. */
+    private static boolean isTypeVariable(IMethod method, String name)
     {
-        return one.getElementName().equals(other.getElementName()) && simpleParameterTypes(one).equals(simpleParameterTypes(other));
-    }
-
-    private static List<String> simpleParameterTypes(IMethod method)
-    {
-        List<String> names = new ArrayList<>();
-        for (String type : method.getParameterTypes())
-            names.add(simpleName(normalize(Signature.toString(Signature.getTypeErasure(type)))));
-        return names;
+        if (name.contains("."))
+            return false;
+        if (method.getTypeParameter(name).exists())
+            return true;
+        for (IType type = method.getDeclaringType(); type != null; type = type.getDeclaringType())
+        {
+            if (type.getTypeParameter(name).exists())
+                return true;
+        }
+        return false;
     }
 
     /** Whether {@code name} is {@code end}, or ends with it as in {@code java.util.Map.Entry} and {@code Map.Entry}. */

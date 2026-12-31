@@ -332,11 +332,12 @@ public class EclipseSearchService {
 
             String label = elementName;
             if (target != null && target.overloads() > 1) {
-                label += " (" + target.overloads() + " overloads; add the parameter types, e.g. "
-                        + JavaMethodLookup.describe((IMethod) target.members().get(0)) + ", to select one)";
+                label += " (" + target.overloads() + " overloads; " + (elementName.contains("(") ? "qualify the parameter types"
+                        : "add the parameter types, e.g. " + JavaMethodLookup.describe((IMethod) target.members().get(0)) + ",")
+                        + " to select one)";
             }
             if (target != null && !target.inheritedFrom().isEmpty()) {
-                label += " (inherited from " + String.join(", ", target.inheritedFrom()) + ", so calls through that type count too)";
+                label += (target.allInherited() ? " (inherited from " : " (partly inherited from ") + String.join(", ", target.inheritedFrom()) + ", so calls through that type count too)";
             }
             return formatReferencesOutput(elementType, label, scopeLabel, matches, truncated[0]);
 

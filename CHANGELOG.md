@@ -49,7 +49,7 @@ The 103 tools become 90. Parameters that are not mentioned keep their names.
 
 - Problems reported by the Java compiler are no longer counted twice.
 - Debug launches refuse an ambiguous configuration name, as run launches do.
-- `findReferences` returns only the uses of the method or field given by a qualified name, without its overloads and homonyms, and accepts parameter types: `com.example.User.setName(String)`. Qualified parameter types select one overload (`java.sql.Date` is not `java.util.Date`), and a method given with its parameter types may be inherited.
+- `findReferences` returns only the uses of the method or field given by a qualified name, without its overloads and homonyms, and accepts parameter types: `com.example.User.setName(String)`. Qualified parameter types select one overload (`java.sql.Date` is not `java.util.Date`), and a method given with its parameter types may be inherited, including from a generic supertype.
 - Tools no longer fail with "this web application instance has been stopped already" just after the HTTP server is restarted.
 - `getProblems` no longer reads a file of another project than `projectName`.
 - Reference searches name the class and member of matches in libraries, instead of "Line ?", and mark uncertain matches.
